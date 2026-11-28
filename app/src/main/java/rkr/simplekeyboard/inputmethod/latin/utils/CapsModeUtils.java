@@ -120,23 +120,7 @@ public final class CapsModeUtils {
             i--;
         }
         if (i <= 0 || Character.isWhitespace(prevChar)) {
-            if (spacingAndPunctuations.mUsesGermanRules) {
-                // In German typography rules, there is a specific case that the first character
-                // of a new line should not be capitalized if the previous line ends in a comma.
-                boolean hasNewLine = false;
-                while (--i >= 0 && Character.isWhitespace(prevChar)) {
-                    if (Constants.CODE_ENTER == prevChar) {
-                        hasNewLine = true;
-                    }
-                    prevChar = cs.charAt(i);
-                }
-                if (Constants.CODE_COMMA == prevChar && hasNewLine) {
-                    return (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS) & reqModes;
-                }
-            }
-            // There are only spacing chars between the start of the paragraph and the cursor,
-            // defined as a isWhitespace() char that is neither a isSpaceChar() nor a tab. Both
-            // MODE_WORDS and MODE_SENTENCES should be active.
+            // Start of text or a new text row (e.g. after '\n'): both MODE_WORDS and MODE_SENTENCES.
             return (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS
                     | TextUtils.CAP_MODE_SENTENCES) & reqModes;
         }
@@ -156,22 +140,10 @@ public final class CapsModeUtils {
             // evaluate MODE_SENTENCES so we can return right away.
             return (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS) & reqModes;
         }
-        // Please note that because of the reqModes & CAP_MODE_SENTENCES test a few lines above,
-        // we know that MODE_SENTENCES is being requested.
 
         // Step 4 : Search for MODE_SENTENCES.
-        // English is a special case in that "American typography" rules, which are the most common
-        // in English, state that a sentence terminator immediately following a quotation mark
-        // should be swapped with it and de-duplicated (included in the quotation mark),
-        // e.g. <<Did he say, "let's go home?">>
-        // No other language has such a rule as far as I know, instead putting inside the quotation
-        // mark as the exact thing quoted and handling the surrounding punctuation independently,
-        // e.g. <<Did he say, "let's go home"?>>
         if (spacingAndPunctuations.mUsesAmericanTypography) {
             for (; i > 0; i--) {
-                // Here we look to go over any closing punctuation. This is because in dominant
-                // variants of English, the final period is placed within double quotes and maybe
-                // other closing punctuation signs. This is generally not true in other languages.
                 final char c = cs.charAt(i - 1);
                 if (c != Constants.CODE_DOUBLE_QUOTE && c != Constants.CODE_SINGLE_QUOTE
                         && Character.getType(c) != Character.END_PUNCTUATION) {
@@ -183,120 +155,18 @@ public final class CapsModeUtils {
         if (i <= 0) {
             return TextUtils.CAP_MODE_CHARACTERS & reqModes;
         }
-        char c = cs.charAt(--i);
-
-        // We found the next interesting chunk of text ; next we need to determine if it's the
-        // end of a sentence. If we have a sentence terminator (typically a question mark or an
-        // exclamation mark), then it's the end of a sentence; however, we treat the abbreviation
-        // marker specially because usually is the same char as the sentence separator (the
-        // period in most languages) and in this case we need to apply a heuristic to determine
-        // in which of these senses it's used.
-        if (spacingAndPunctuations.isSentenceTerminator(c)
-                && !spacingAndPunctuations.isAbbreviationMarker(c)) {
-            return (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS
-                    | TextUtils.CAP_MODE_SENTENCES) & reqModes;
-        }
-        // If we reach here, we know we have whitespace before the cursor and before that there
-        // is something that either does not terminate the sentence, or a symbol preceded by the
-        // start of the text, or it's the sentence separator AND it happens to be the same code
-        // point as the abbreviation marker.
-        // If it's a symbol or something that does not terminate the sentence, then we need to
-        // return caps for MODE_CHARACTERS and MODE_WORDS, but not for MODE_SENTENCES.
-        if (!spacingAndPunctuations.isSentenceSeparator(c) || i <= 0) {
-            return (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS) & reqModes;
-        }
-
-        // We found out that we have a period. We need to determine if this is a full stop or
-        // otherwise sentence-ending period, or an abbreviation like "e.g.". An abbreviation
-        // looks like (\w\.){2,}. Moreover, in German, you put periods after digits for dates
-        // and some other things, and in German specifically we need to not go into autocaps after
-        // a whitespace-digits-period sequence.
-        // To find out, we will have a simple state machine with the following states :
-        // START, WORD, PERIOD, ABBREVIATION, NUMBER
-        // On START : (just before the first period)
-        //           letter => WORD
-        //           digit => NUMBER if German; end with caps otherwise
-        //           whitespace => end with no caps (it was a stand-alone period)
-        //           otherwise => end with caps (several periods/symbols in a row)
-        // On WORD : (within the word just before the first period)
-        //           letter => WORD
-        //           period => PERIOD
-        //           otherwise => end with caps (it was a word with a full stop at the end)
-        // On PERIOD : (period within a potential abbreviation)
-        //           letter => LETTER
-        //           otherwise => end with caps (it was not an abbreviation)
-        // On LETTER : (letter within a potential abbreviation)
-        //           letter => LETTER
-        //           period => PERIOD
-        //           otherwise => end with no caps (it was an abbreviation)
-        // On NUMBER : (period immediately preceded by one or more digits)
-        //           digit => NUMBER
-        //           letter => LETTER (promote to word)
-        //           otherwise => end with no caps (it was a whitespace-digits-period sequence,
-        //            or a punctuation-digits-period sequence like "11.11.")
-        // "Not an abbreviation" in the above chart essentially covers cases like "...yes.". This
-        // should capitalize.
-
-        final int START = 0;
-        final int WORD = 1;
-        final int PERIOD = 2;
-        final int LETTER = 3;
-        final int NUMBER = 4;
+        final char c = cs.charAt(--i);
         final int caps = (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS
                 | TextUtils.CAP_MODE_SENTENCES) & reqModes;
         final int noCaps = (TextUtils.CAP_MODE_CHARACTERS | TextUtils.CAP_MODE_WORDS) & reqModes;
-        int state = START;
-        while (i > 0) {
-            c = cs.charAt(--i);
-            switch (state) {
-            case START:
-                if (Character.isLetter(c)) {
-                    state = WORD;
-                } else if (Character.isWhitespace(c)) {
-                    return noCaps;
-                } else if (Character.isDigit(c) && spacingAndPunctuations.mUsesGermanRules) {
-                    state = NUMBER;
-                } else {
-                    return caps;
-                }
-                break;
-            case WORD:
-                if (Character.isLetter(c)) {
-                    state = WORD;
-                } else if (spacingAndPunctuations.isSentenceSeparator(c)) {
-                    state = PERIOD;
-                } else {
-                    return caps;
-                }
-                break;
-            case PERIOD:
-                if (Character.isLetter(c)) {
-                    state = LETTER;
-                } else {
-                    return caps;
-                }
-                break;
-            case LETTER:
-                if (Character.isLetter(c)) {
-                    state = LETTER;
-                } else if (spacingAndPunctuations.isSentenceSeparator(c)) {
-                    state = PERIOD;
-                } else {
-                    return noCaps;
-                }
-                break;
-            case NUMBER:
-                if (Character.isLetter(c)) {
-                    state = WORD;
-                } else if (Character.isDigit(c)) {
-                    state = NUMBER;
-                } else {
-                    return noCaps;
-                }
-            }
+
+        // Auto-capitalize ONLY after comma (,), period (.), or a new text row (handled above).
+        if (c == Constants.CODE_COMMA
+                || c == Constants.CODE_PERIOD
+                || spacingAndPunctuations.isSentenceSeparator(c)) {
+            return caps;
         }
-        // Here we arrived at the start of the line. This should behave exactly like whitespace.
-        return (START == state || LETTER == state) ? noCaps : caps;
+        return noCaps;
     }
 
     /**

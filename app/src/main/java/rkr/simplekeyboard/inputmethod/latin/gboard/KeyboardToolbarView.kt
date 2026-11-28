@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import rkr.simplekeyboard.inputmethod.R
+import rkr.simplekeyboard.inputmethod.latin.settings.Settings
 
 enum class ImePanelMode {
     KEYBOARD,
@@ -30,6 +31,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         fun onQuickPaste(item: ClipboardItem)
         fun onDismissQuickPaste()
         fun onSuggestionSelected(index: Int, suggestion: String)
+        fun onTogglePinTool(toolId: String)
     }
 
     var listener: Listener? = null
@@ -39,8 +41,15 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
     private var oneHandedActive: Boolean = false
     private var numberRowActive: Boolean = false
     private var collapsed: Boolean = false
+    private var showAllTools: Boolean = false
     private var showToolsOverride: Boolean = false
     private var quickPasteItem: ClipboardItem? = null
+    private var lastQuickPasteId: String? = null
+    private var pinnedToolIds: Set<String> = setOf(
+        Settings.TOOL_EMOJI,
+        Settings.TOOL_CLIPBOARD,
+        Settings.TOOL_SETTINGS
+    )
     private var suggestions: List<String> = emptyList()
     private var isGlideSuggestions: Boolean = false
 
@@ -58,6 +67,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
     private val oneHandedBtn: ImageButton
     private val numberRowBtn: TextView
     private val settingsBtn: ImageButton
+    private val moreToolsBtn: TextView
 
     private val quickPasteChip: LinearLayout
     private val quickPasteIcon: ImageView
@@ -134,7 +144,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         }
         quickPasteDismiss = ImageButton(context).apply {
             setImageResource(R.drawable.ic_gboard_close)
-            contentDescription = context.getString(R.string.ic_close_desc)
+            contentDescription = context.getString(R.string.toolbar_dismiss_paste)
             background = null
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -160,24 +170,44 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             context.getString(R.string.toolbar_emoji)
         ) {
             listener?.onPanelToggle(ImePanelMode.EMOJI)
+        }.apply {
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_EMOJI)
+                true
+            }
         }
         clipboardBtn = createIconButton(
             R.drawable.ic_gboard_clipboard,
             context.getString(R.string.toolbar_clipboard)
         ) {
             listener?.onPanelToggle(ImePanelMode.CLIPBOARD)
+        }.apply {
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_CLIPBOARD)
+                true
+            }
         }
         textEditBtn = createIconButton(
             R.drawable.ic_gboard_text_edit,
             context.getString(R.string.toolbar_text_edit)
         ) {
             listener?.onPanelToggle(ImePanelMode.TEXT_EDIT)
+        }.apply {
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_TEXT_EDIT)
+                true
+            }
         }
         oneHandedBtn = createIconButton(
             R.drawable.ic_gboard_one_handed,
             context.getString(R.string.toolbar_one_handed)
         ) {
             listener?.onToggleOneHanded()
+        }.apply {
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_ONE_HANDED)
+                true
+            }
         }
         numberRowBtn = TextView(context).apply {
             text = "123"
@@ -186,17 +216,37 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create(themeColors.typeface, Typeface.BOLD)
             setOnClickListener { listener?.onToggleNumberRow() }
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_NUMBER_ROW)
+                true
+            }
         }
         settingsBtn = createIconButton(
             R.drawable.sym_keyboard_settings,
             context.getString(R.string.toolbar_settings)
         ) {
             listener?.onOpenSettings()
+        }.apply {
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_SETTINGS)
+                true
+            }
+        }
+        moreToolsBtn = TextView(context).apply {
+            text = "•••"
+            contentDescription = context.getString(R.string.toolbar_more_tools)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create(themeColors.typeface, Typeface.BOLD)
+            setOnClickListener {
+                showAllTools = !showAllTools
+                applyStateVisuals()
+            }
         }
 
-        val btnLp = LayoutParams(dp(46), dp(38)).apply {
-            marginStart = dp(3)
-            marginEnd = dp(3)
+        val btnLp = LayoutParams(dp(44), dp(38)).apply {
+            marginStart = dp(2)
+            marginEnd = dp(2)
         }
         actionsRow.addView(emojiBtn, btnLp)
         actionsRow.addView(clipboardBtn, btnLp)
@@ -204,6 +254,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         actionsRow.addView(oneHandedBtn, btnLp)
         actionsRow.addView(numberRowBtn, btnLp)
         actionsRow.addView(settingsBtn, btnLp)
+        actionsRow.addView(moreToolsBtn, btnLp)
 
         actionsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -234,6 +285,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         setBackgroundColor(colors.background)
         quickPasteText.typeface = colors.typeface
         numberRowBtn.typeface = Typeface.create(colors.typeface, Typeface.BOLD)
+        moreToolsBtn.typeface = Typeface.create(colors.typeface, Typeface.BOLD)
         for (slot in suggestionSlots) {
             slot.typeface = colors.typeface
         }
@@ -244,14 +296,21 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         mode: ImePanelMode,
         oneHanded: Boolean,
         numberRow: Boolean,
-        quickPaste: ClipboardItem?
+        quickPaste: ClipboardItem?,
+        pinnedTools: Set<String> = pinnedToolIds
     ) {
         activeMode = mode
         oneHandedActive = oneHanded
         numberRowActive = numberRow
+        if (quickPaste != null && quickPaste.id != lastQuickPasteId) {
+            collapsed = false
+        }
+        lastQuickPasteId = quickPaste?.id
         quickPasteItem = quickPaste
+        pinnedToolIds = pinnedTools
         if (mode != ImePanelMode.KEYBOARD) {
             showToolsOverride = false
+            collapsed = false
         }
         applyStateVisuals()
     }
@@ -260,12 +319,13 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         if (suggestions == list && isGlideSuggestions == isGlide) return
         suggestions = list
         isGlideSuggestions = isGlide
-        if (list.isNotEmpty()) {
-            showToolsOverride = false
-        } else {
-            showToolsOverride = false
-        }
+        showToolsOverride = false
         applyStateVisuals()
+    }
+
+    private fun isToolVisible(toolId: String, forceShow: Boolean = false): Boolean {
+        if (forceShow || showAllTools) return true
+        return toolId in pinnedToolIds
     }
 
     private fun applyStateVisuals() {
@@ -276,12 +336,12 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             activeMode == ImePanelMode.KEYBOARD &&
             !showToolsOverride
 
+        val chevronRight = showingSuggestions || collapsed
         collapseBtn.setImageResource(
-            if (showingSuggestions || collapsed) {
-                R.drawable.ic_gboard_chevron_right
-            } else {
-                R.drawable.ic_gboard_chevron_left
-            }
+            if (chevronRight) R.drawable.ic_gboard_chevron_right else R.drawable.ic_gboard_chevron_left
+        )
+        collapseBtn.contentDescription = context.getString(
+            if (chevronRight) R.string.toolbar_expand else R.string.toolbar_collapse
         )
         collapseBtn.setColorFilter(c.textPrimary)
         collapseBtn.background = c.pillRippleDrawable(c.surfaceContainer, radius)
@@ -318,6 +378,12 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
 
         suggestionsRow.visibility = View.GONE
 
+        if (collapsed) {
+            quickPasteChip.visibility = View.GONE
+            actionsScroll.visibility = View.GONE
+            return
+        }
+
         val showQuickPaste = quickPasteItem != null && activeMode == ImePanelMode.KEYBOARD
         if (showQuickPaste) {
             quickPasteChip.visibility = View.VISIBLE
@@ -330,41 +396,82 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             quickPasteChip.visibility = View.GONE
         }
 
-        actionsScroll.visibility = if (collapsed && !showQuickPaste) View.GONE else View.VISIBLE
+        actionsScroll.visibility = View.VISIBLE
         if (showQuickPaste) {
             (actionsScroll.layoutParams as LayoutParams).weight = 0f
             (actionsScroll.layoutParams as LayoutParams).width = LayoutParams.WRAP_CONTENT
-            oneHandedBtn.visibility = View.GONE
-            numberRowBtn.visibility = View.GONE
         } else {
             (actionsScroll.layoutParams as LayoutParams).weight = 1f
             (actionsScroll.layoutParams as LayoutParams).width = 0
-            oneHandedBtn.visibility = View.VISIBLE
-            numberRowBtn.visibility = View.VISIBLE
         }
         actionsScroll.requestLayout()
 
-        styleToolIcon(emojiBtn, activeMode == ImePanelMode.EMOJI)
-        styleToolIcon(clipboardBtn, activeMode == ImePanelMode.CLIPBOARD)
-        styleToolIcon(textEditBtn, activeMode == ImePanelMode.TEXT_EDIT)
-        styleToolIcon(oneHandedBtn, oneHandedActive)
-        styleToolIcon(settingsBtn, false)
+        emojiBtn.visibility = if (isToolVisible(Settings.TOOL_EMOJI, activeMode == ImePanelMode.EMOJI)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        clipboardBtn.visibility = if (isToolVisible(Settings.TOOL_CLIPBOARD, activeMode == ImePanelMode.CLIPBOARD)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        textEditBtn.visibility = if (isToolVisible(Settings.TOOL_TEXT_EDIT, activeMode == ImePanelMode.TEXT_EDIT)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        oneHandedBtn.visibility = if (!showQuickPaste && isToolVisible(Settings.TOOL_ONE_HANDED, oneHandedActive)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        numberRowBtn.visibility = if (!showQuickPaste && isToolVisible(Settings.TOOL_NUMBER_ROW)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        settingsBtn.visibility = if (isToolVisible(Settings.TOOL_SETTINGS)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
 
+        val hasHiddenTools = pinnedToolIds.size < 6
+        moreToolsBtn.visibility = if (hasHiddenTools || showAllTools) View.VISIBLE else View.GONE
+        moreToolsBtn.text = if (showAllTools) "‹" else "•••"
+        moreToolsBtn.background = c.pillRippleDrawable(
+            if (showAllTools) c.functionalContainer else c.surfaceContainer,
+            radius
+        )
+        moreToolsBtn.setTextColor(if (showAllTools) c.accent else c.textPrimary)
+
+        styleToolIcon(emojiBtn, activeMode == ImePanelMode.EMOJI, Settings.TOOL_EMOJI in pinnedToolIds)
+        styleToolIcon(clipboardBtn, activeMode == ImePanelMode.CLIPBOARD, Settings.TOOL_CLIPBOARD in pinnedToolIds)
+        styleToolIcon(textEditBtn, activeMode == ImePanelMode.TEXT_EDIT, Settings.TOOL_TEXT_EDIT in pinnedToolIds)
+        styleToolIcon(oneHandedBtn, oneHandedActive, Settings.TOOL_ONE_HANDED in pinnedToolIds)
+        styleToolIcon(settingsBtn, false, Settings.TOOL_SETTINGS in pinnedToolIds)
+
+        val numberPinnedOutline = if (showAllTools && Settings.TOOL_NUMBER_ROW in pinnedToolIds) c.accent else 0
         numberRowBtn.background = c.pillRippleDrawable(
             if (numberRowActive) c.accent else c.surfaceContainer,
-            radius
+            radius,
+            numberPinnedOutline,
+            if (numberPinnedOutline != 0) dp(1) else 0
         )
         numberRowBtn.setTextColor(if (numberRowActive) c.onAccent else c.textPrimary)
     }
 
-    private fun styleToolIcon(button: ImageButton, active: Boolean) {
+    private fun styleToolIcon(button: ImageButton, active: Boolean, pinned: Boolean) {
         val c = themeColors
         val radius = dp(18).toFloat()
+        val strokeColor = if (showAllTools && pinned && !active) c.accent else 0
+        val strokeWidth = if (strokeColor != 0) dp(1) else 0
         if (active) {
             button.background = c.pillRippleDrawable(c.accent, radius)
             button.setColorFilter(c.onAccent)
         } else {
-            button.background = c.pillRippleDrawable(c.surfaceContainer, radius)
+            button.background = c.pillRippleDrawable(c.surfaceContainer, radius, strokeColor, strokeWidth)
             button.setColorFilter(c.textPrimary)
         }
     }

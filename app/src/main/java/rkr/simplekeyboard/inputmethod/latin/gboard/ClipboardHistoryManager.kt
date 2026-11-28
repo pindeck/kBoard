@@ -77,10 +77,11 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
         if (rawText.length > MAX_CLIP_LENGTH) return
 
         synchronized(items) {
-            if (rawText == lastCapturedText && items.firstOrNull()?.text == rawText) {
+            if (rawText == lastCapturedText) {
                 return
             }
             lastCapturedText = rawText
+            prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, rawText).apply()
             val existingIndex = items.indexOfFirst { it.text == rawText }
             val wasPinned = if (existingIndex >= 0) items.removeAt(existingIndex).pinned else false
             val newItem = ClipboardItem(
@@ -119,8 +120,39 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
     }
 
     fun dismissQuickPaste() {
-        quickPasteItem = null
+        synchronized(items) {
+            val text = quickPasteItem?.text
+            if (text != null) {
+                lastCapturedText = text
+                prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, text).apply()
+            }
+            quickPasteItem = null
+        }
         notifyListeners()
+    }
+
+    fun markTextPasted(text: String?) {
+        val normalized = text?.trimEnd()
+        var changed = false
+        synchronized(items) {
+            if (!normalized.isNullOrBlank()) {
+                lastCapturedText = normalized
+                prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, normalized).apply()
+            } else if (quickPasteItem != null) {
+                val qpText = quickPasteItem?.text
+                if (qpText != null) {
+                    lastCapturedText = qpText
+                    prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, qpText).apply()
+                }
+            }
+            if (quickPasteItem != null) {
+                quickPasteItem = null
+                changed = true
+            }
+        }
+        if (changed) {
+            notifyListeners()
+        }
     }
 
     fun getItems(): List<ClipboardItem> {
@@ -146,7 +178,10 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
     fun deleteItem(id: String) {
         synchronized(items) {
             items.removeAll { it.id == id }
-            if (quickPasteItem?.id == id) {
+            val qp = quickPasteItem
+            if (qp?.id == id) {
+                lastCapturedText = qp.text
+                prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, qp.text).apply()
                 quickPasteItem = null
             }
             saveToPrefsLocked()
@@ -157,7 +192,24 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
     fun clearUnpinned() {
         synchronized(items) {
             items.removeAll { !it.pinned }
-            if (quickPasteItem?.pinned != true) {
+            val qp = quickPasteItem
+            if (qp != null && !qp.pinned) {
+                lastCapturedText = qp.text
+                prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, qp.text).apply()
+                quickPasteItem = null
+            }
+            saveToPrefsLocked()
+        }
+        notifyListeners()
+    }
+
+    fun clearPinned() {
+        synchronized(items) {
+            items.removeAll { it.pinned }
+            val qp = quickPasteItem
+            if (qp != null && qp.pinned) {
+                lastCapturedText = qp.text
+                prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, qp.text).apply()
                 quickPasteItem = null
             }
             saveToPrefsLocked()
@@ -167,9 +219,13 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
 
     fun clearAll() {
         synchronized(items) {
+            val qp = quickPasteItem
+            if (qp != null) {
+                lastCapturedText = qp.text
+                prefs.edit().putString(PREF_LAST_CAPTURED_CLIP, qp.text).apply()
+            }
             items.clear()
             quickPasteItem = null
-            lastCapturedText = null
             saveToPrefsLocked()
         }
         notifyListeners()
@@ -190,6 +246,7 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
     }
 
     private fun loadFromPrefs() {
+        lastCapturedText = prefs.getString(PREF_LAST_CAPTURED_CLIP, null)
         val raw = prefs.getString(PREF_CLIPBOARD_JSON, null) ?: return
         try {
             val array = JSONArray(raw)
@@ -229,7 +286,6 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
 
     fun trimMemory() {
         quickPasteItem = null
-        lastCapturedText = null
     }
 
     private fun notifyListeners() {
@@ -240,6 +296,7 @@ class ClipboardHistoryManager private constructor(private val appContext: Contex
 
     companion object {
         private const val PREF_CLIPBOARD_JSON = "pref_clipboard_history_json_v1"
+        private const val PREF_LAST_CAPTURED_CLIP = "pref_last_captured_clip_v1"
         private const val MAX_UNPINNED_ITEMS = 20
         private const val MAX_CLIP_LENGTH = 2000
         private const val QUICK_PASTE_TTL_MS = 120_000L

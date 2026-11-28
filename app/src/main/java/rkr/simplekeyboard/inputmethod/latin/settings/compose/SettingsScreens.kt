@@ -13,20 +13,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,10 +33,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backspace
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -50,16 +51,13 @@ import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Height
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardAlt
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PhonelinkSetup
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Policy
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.Spellcheck
@@ -73,7 +71,6 @@ import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -81,10 +78,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -93,6 +86,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -104,611 +98,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import rkr.simplekeyboard.inputmethod.R
 import rkr.simplekeyboard.inputmethod.keyboard.KeyboardTheme
 import rkr.simplekeyboard.inputmethod.latin.settings.Settings
 
-enum class SettingsTab(val labelRes: Int, val icon: ImageVector) {
-    HOME(R.string.nav_home, Icons.Rounded.Home),
-    STYLE(R.string.nav_appearance, Icons.Rounded.Palette),
-    TYPING(R.string.nav_typing, Icons.Rounded.Tune),
-    LANGUAGES(R.string.nav_languages, Icons.Rounded.Language)
-}
+private data class PinnedToolOption(
+    val id: String,
+    val labelRes: Int
+)
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val PINNABLE_TOOLBAR_OPTIONS = listOf(
+    PinnedToolOption(Settings.TOOL_EMOJI, R.string.toolbar_emoji),
+    PinnedToolOption(Settings.TOOL_CLIPBOARD, R.string.toolbar_clipboard),
+    PinnedToolOption(Settings.TOOL_TEXT_EDIT, R.string.toolbar_text_edit),
+    PinnedToolOption(Settings.TOOL_ONE_HANDED, R.string.toolbar_one_handed),
+    PinnedToolOption(Settings.TOOL_NUMBER_ROW, R.string.toolbar_number_row),
+    PinnedToolOption(Settings.TOOL_SETTINGS, R.string.toolbar_settings)
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun M3eSettingsApp(viewModel: SettingsViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var activeTab by rememberSaveable { mutableStateOf(SettingsTab.HOME) }
-    var showAddLanguageSheet by remember { mutableStateOf(false) }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
-
-        Scaffold(
-            contentWindowInsets = WindowInsets.statusBars,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Keyboard,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = stringResource(R.string.english_ime_name),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
-                    },
-                    actions = {
-                        val context = LocalContext.current
-                        FilledTonalButton(
-                            onClick = { showImePicker(context) },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .padding(end = 10.dp)
-                                .testTag("topbar_switch_ime")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardAlt,
-                                contentDescription = stringResource(R.string.change_keyboard),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.setup_select_keyboard),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
-                )
-            },
-            bottomBar = {
-                if (!useRail) {
-                    NavigationBar(windowInsets = WindowInsets.navigationBars) {
-                        SettingsTab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = activeTab == tab,
-                                onClick = { activeTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
-            },
-            floatingActionButton = {
-                if (activeTab == SettingsTab.LANGUAGES) {
-                    ExtendedFloatingActionButton(
-                        onClick = { showAddLanguageSheet = true },
-                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text(stringResource(R.string.add_language)) },
-                        modifier = Modifier.testTag("fab_add_language")
-                    )
-                }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useRail) {
-                    NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        SettingsTab.entries.forEach { tab ->
-                            NavigationRailItem(
-                                selected = activeTab == tab,
-                                onClick = { activeTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                modifier = Modifier.testTag("rail_tab_${tab.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    val contentModifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 720.dp)
-
-                    when (activeTab) {
-                        SettingsTab.HOME -> HomeTab(
-                            state = state,
-                            viewModel = viewModel,
-                            onNavigateTab = { activeTab = it },
-                            modifier = contentModifier
-                        )
-                        SettingsTab.STYLE -> StyleTab(
-                            state = state,
-                            viewModel = viewModel,
-                            modifier = contentModifier
-                        )
-                        SettingsTab.TYPING -> TypingTab(
-                            state = state,
-                            viewModel = viewModel,
-                            modifier = contentModifier
-                        )
-                        SettingsTab.LANGUAGES -> LanguagesTab(
-                            state = state,
-                            viewModel = viewModel,
-                            modifier = contentModifier
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAddLanguageSheet) {
-        AddLanguageSheet(
-            availableLanguages = state.availableLanguages,
-            onDismiss = { showAddLanguageSheet = false },
-            onSelectLocale = { locale ->
-                viewModel.addLanguage(locale)
-                showAddLanguageSheet = false
-            }
-        )
-    }
-}
-
-@Composable
-private fun HomeTab(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-    onNavigateTab: (SettingsTab) -> Unit,
-    modifier: Modifier = Modifier
-) {
     val context = LocalContext.current
     var playgroundText by rememberSaveable { mutableStateOf("") }
+    var showAddLanguageSheet by remember { mutableStateOf(false) }
+    var selectedLanguageForLayout by remember { mutableStateOf<EnabledLanguageItem?>(null) }
+    var importTargetLocale by remember { mutableStateOf<String?>(null) }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            SetupHeroCard(
-                isEnabled = state.isImeEnabled,
-                isSelected = state.isImeSelected,
-                onOpenSystemSettings = { openSystemInputSettings(context) },
-                onSelectKeyboard = { showImePicker(context) }
-            )
-        }
-
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 1.dp
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.typing_playground_title),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                        if (playgroundText.isNotEmpty()) {
-                            TextButton(onClick = { playgroundText = "" }) {
-                                Text(stringResource(R.string.remove))
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = playgroundText,
-                        onValueChange = { playgroundText = it },
-                        placeholder = { Text(stringResource(R.string.typing_playground_hint)) },
-                        minLines = 3,
-                        maxLines = 5,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("typing_playground_input")
-                    )
-                }
-            }
-        }
-
-        item {
-            SectionHeader("Quick controls")
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickToggleCard(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.show_toolbar),
-                    checked = state.showToolbar,
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_toggle_toolbar"
-                ) { viewModel.setBooleanPref(Settings.PREF_SHOW_TOOLBAR, !state.showToolbar) }
-
-                QuickToggleCard(
-                    icon = Icons.Rounded.Pin,
-                    title = stringResource(R.string.show_number_row),
-                    checked = state.showNumberRow,
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_toggle_number_row"
-                ) { viewModel.setBooleanPref(Settings.PREF_SHOW_NUMBER_ROW, !state.showNumberRow) }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickToggleCard(
-                    icon = Icons.Rounded.ContentPaste,
-                    title = stringResource(R.string.clipboard_history),
-                    checked = state.clipboardHistoryEnabled,
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_toggle_clipboard"
-                ) { viewModel.setBooleanPref(Settings.PREF_CLIPBOARD_HISTORY, !state.clipboardHistoryEnabled) }
-
-                QuickToggleCard(
-                    icon = Icons.Rounded.PhonelinkSetup,
-                    title = stringResource(R.string.one_handed_mode_title),
-                    checked = state.oneHandedMode != Settings.ONE_HANDED_OFF,
-                    modifier = Modifier.weight(1f),
-                    testTag = "quick_toggle_one_handed"
-                ) {
-                    val next = if (state.oneHandedMode == Settings.ONE_HANDED_OFF) {
-                        Settings.ONE_HANDED_RIGHT
-                    } else {
-                        Settings.ONE_HANDED_OFF
-                    }
-                    viewModel.setOneHandedMode(next)
-                }
-            }
-        }
-
-        item {
-            SectionHeader("Customize")
-            ExpressiveSettingsGroup {
-                ExpressiveActionRow(
-                    icon = Icons.Rounded.Palette,
-                    title = stringResource(R.string.settings_screen_appearance),
-                    subtitle = "Material You themes, key shape & height",
-                    trailingBadge = "${state.keyboardHeightPercent}%",
-                    testTag = "home_jump_style"
-                ) { onNavigateTab(SettingsTab.STYLE) }
-                ExpressiveDivider()
-                ExpressiveActionRow(
-                    icon = Icons.Rounded.Language,
-                    title = stringResource(R.string.select_language),
-                    subtitle = state.enabledLanguages.joinToString(", ") { it.displayName },
-                    trailingBadge = "${state.enabledLanguages.size}",
-                    testTag = "home_jump_languages"
-                ) { onNavigateTab(SettingsTab.LANGUAGES) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SetupHeroCard(
-    isEnabled: Boolean,
-    isSelected: Boolean,
-    onOpenSystemSettings: () -> Unit,
-    onSelectKeyboard: () -> Unit
-) {
-    val gradient = Brush.linearGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
-        )
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(gradient)
-            .padding(20.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (isEnabled && isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = if (isEnabled && isSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                isEnabled && isSelected -> stringResource(R.string.setup_ready_badge)
-                                isEnabled -> stringResource(R.string.setup_step_switch_title)
-                                else -> stringResource(R.string.setup_step_enable_title)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isEnabled && isSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (!isEnabled) {
-                Text(
-                    text = stringResource(R.string.setup_step_enable_desc),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Button(
-                    onClick = onOpenSystemSettings,
-                    modifier = Modifier.testTag("setup_enable_button")
-                ) {
-                    Text(stringResource(R.string.setup_open_settings))
-                }
-            } else if (!isSelected) {
-                Text(
-                    text = stringResource(R.string.setup_step_switch_desc),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Button(
-                    onClick = onSelectKeyboard,
-                    modifier = Modifier.testTag("setup_select_button")
-                ) {
-                    Text(stringResource(R.string.setup_select_keyboard))
-                }
-            } else {
-                Text(
-                    text = "Expressive Material You styling, emoji & kaomoji search, clipboard history, one-handed mode, and text editing are ready.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickToggleCard(
-    icon: ImageVector,
-    title: String,
-    checked: Boolean,
-    modifier: Modifier = Modifier,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        shape = RoundedCornerShape(22.dp),
-        color = if (checked) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        tonalElevation = if (checked) 3.dp else 1.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
-                ) {
-                    Text(
-                        text = if (checked) "ON" else "OFF",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2
-            )
-        }
-    }
-}
-
-@Composable
-private fun StyleTab(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-    modifier: Modifier = Modifier
-) {
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            KeyboardLivePreviewCard(state = state)
-        }
-
-        item {
-            SectionHeader(stringResource(R.string.settings_screen_theme))
-            ThemeCarousel(
-                selectedThemeId = state.themeId,
-                hasCustomColor = state.hasCustomColor,
-                customColor = state.customColor,
-                onSelectTheme = { viewModel.setThemeId(it) }
-            )
-        }
-
-        item {
-            CustomColorPickerCard(
-                enabled = state.customColorSupport && !state.restrictedKeys.contains(Settings.PREF_KEYBOARD_COLOR),
-                hasCustomColor = state.hasCustomColor,
-                customColor = state.customColor,
-                onSelectColor = { viewModel.setCustomColor(it) },
-                onResetDefault = { viewModel.clearCustomColor() }
-            )
-        }
-
-        item {
-            SectionHeader("M3 Expressive keys")
-            ExpressiveSettingsGroup {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    SegmentedPillSelector(
-                        title = stringResource(R.string.key_shape_title),
-                        options = listOf(
-                            Settings.SHAPE_ROUNDED to stringResource(R.string.key_shape_rounded),
-                            Settings.SHAPE_SQUIRCLE to stringResource(R.string.key_shape_squircle),
-                            Settings.SHAPE_PILL to stringResource(R.string.key_shape_pill)
-                        ),
-                        selected = state.keyShape,
-                        onSelect = { viewModel.setKeyShape(it) }
-                    )
-
-                    SegmentedPillSelector(
-                        title = stringResource(R.string.one_handed_mode_title),
-                        options = listOf(
-                            Settings.ONE_HANDED_OFF to stringResource(R.string.one_handed_off),
-                            Settings.ONE_HANDED_LEFT to stringResource(R.string.one_handed_left),
-                            Settings.ONE_HANDED_RIGHT to stringResource(R.string.one_handed_right)
-                        ),
-                        selected = state.oneHandedMode,
-                        onSelect = { viewModel.setOneHandedMode(it) }
-                    )
-                }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Layers,
-                    title = stringResource(R.string.key_elevation_title),
-                    subtitle = stringResource(R.string.key_elevation_summary),
-                    checked = state.keyElevation,
-                    enabled = state.themeId == KeyboardTheme.THEME_ID_M3E ||
-                        state.themeId == KeyboardTheme.THEME_ID_M3E_BORDERLESS,
-                    testTag = "switch_key_elevation"
-                ) { viewModel.setKeyElevation(it) }
-            }
-        }
-
-        item {
-            SectionHeader("Size & spacing")
-            ExpressiveSettingsGroup {
-                ExpressiveSliderRow(
-                    icon = Icons.Rounded.Height,
-                    title = stringResource(R.string.prefs_keyboard_height_settings),
-                    valueLabel = "${state.keyboardHeightPercent}%",
-                    value = state.keyboardHeightPercent.toFloat(),
-                    valueRange = 50f..150f,
-                    steps = 19,
-                    enabled = !state.restrictedKeys.contains(Settings.PREF_KEYBOARD_HEIGHT),
-                    onValueChangeFinished = { viewModel.setKeyboardHeightPercent(it.toInt()) },
-                    onResetDefault = { viewModel.resetKeyboardHeight() }
-                )
-                ExpressiveDivider()
-                ExpressiveSliderRow(
-                    icon = Icons.Rounded.DragHandle,
-                    title = stringResource(R.string.prefs_bottom_offset_portrait_settings),
-                    valueLabel = "${state.bottomOffsetDp} dp",
-                    value = state.bottomOffsetDp.toFloat(),
-                    valueRange = 0f..100f,
-                    steps = 0,
-                    enabled = !state.restrictedKeys.contains(Settings.PREF_BOTTOM_OFFSET_PORTRAIT),
-                    onValueChangeFinished = { viewModel.setBottomOffsetDp(it.toInt()) },
-                    onResetDefault = { viewModel.resetBottomOffset() }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TypingTab(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
     val privacyUrl = stringResource(R.string.privacy_policy_url)
     val licenseUrl = stringResource(R.string.license_url)
     val languageDictLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let { viewModel.importLanguageDictionary(state.activeDictLocale, it) }
+        val locale = importTargetLocale ?: state.activeDictLocale
+        importTargetLocale = null
+        uri?.let { viewModel.importLanguageDictionary(locale, it) }
     }
     val emojiDictLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -716,412 +148,691 @@ private fun TypingTab(
         uri?.let { viewModel.importEmojiDictionary(it) }
     }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            SectionHeader("Smart typing & Gboard tools")
-            ExpressiveSettingsGroup {
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Gesture,
-                    title = stringResource(R.string.glide_typing_title),
-                    subtitle = stringResource(R.string.glide_typing_summary),
-                    checked = state.glideTyping,
-                    testTag = "switch_glide_typing"
-                ) { viewModel.setBooleanPref(Settings.PREF_GLIDE_TYPING, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Spellcheck,
-                    title = stringResource(R.string.word_suggestions_title),
-                    subtitle = stringResource(R.string.word_suggestions_summary),
-                    checked = state.wordSuggestions,
-                    testTag = "switch_word_suggestions"
-                ) { viewModel.setBooleanPref(Settings.PREF_WORD_SUGGESTIONS, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.EmojiEmotions,
-                    title = stringResource(R.string.emoji_suggestions_title),
-                    subtitle = stringResource(R.string.emoji_suggestions_summary),
-                    checked = state.emojiSuggestions,
-                    enabled = state.wordSuggestions,
-                    testTag = "switch_emoji_suggestions"
-                ) { viewModel.setBooleanPref(Settings.PREF_EMOJI_SUGGESTIONS, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.SpaceBar,
-                    title = stringResource(R.string.auto_space_suggestion_title),
-                    subtitle = stringResource(R.string.auto_space_suggestion_summary),
-                    checked = state.autoSpaceSuggestion,
-                    enabled = state.wordSuggestions,
-                    testTag = "switch_auto_space_suggestion"
-                ) { viewModel.setBooleanPref(Settings.PREF_AUTO_SPACE_SUGGESTION, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.show_toolbar),
-                    subtitle = stringResource(R.string.show_toolbar_summary),
-                    checked = state.showToolbar,
-                    testTag = "switch_show_toolbar"
-                ) { viewModel.setBooleanPref(Settings.PREF_SHOW_TOOLBAR, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.ContentPaste,
-                    title = stringResource(R.string.clipboard_history),
-                    subtitle = stringResource(R.string.clipboard_history_summary),
-                    checked = state.clipboardHistoryEnabled,
-                    testTag = "switch_clipboard_history"
-                ) { viewModel.setBooleanPref(Settings.PREF_CLIPBOARD_HISTORY, it) }
-                AnimatedVisibility(visible = state.clipboardItemCount > 0) {
-                    Column {
-                        ExpressiveDivider()
-                        ExpressiveActionRow(
-                            icon = Icons.Rounded.DeleteSweep,
-                            title = stringResource(R.string.clear_clipboard_history),
-                            trailingBadge = "${state.clipboardItemCount}",
-                            testTag = "action_clear_clipboard"
-                        ) { viewModel.clearClipboardHistory() }
-                    }
-                }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.SpaceBar,
-                    title = stringResource(R.string.double_space_period),
-                    subtitle = stringResource(R.string.double_space_period_summary),
-                    checked = state.doubleSpacePeriod,
-                    testTag = "switch_double_space_period"
-                ) { viewModel.setBooleanPref(Settings.PREF_DOUBLE_SPACE_PERIOD, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Pin,
-                    title = stringResource(R.string.show_number_row),
-                    checked = state.showNumberRow,
-                    testTag = "switch_number_row"
-                ) { viewModel.setBooleanPref(Settings.PREF_SHOW_NUMBER_ROW, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.FormatSize,
-                    title = stringResource(R.string.show_special_chars),
-                    checked = state.showSpecialChars,
-                    testTag = "switch_special_chars"
-                ) { viewModel.setBooleanPref(Settings.PREF_SHOW_SPECIAL_CHARS, it) }
-            }
-        }
-
-        item {
-            SectionHeader(stringResource(R.string.dictionaries_section_title))
-            ExpressiveSettingsGroup {
-                if (state.isImportingDictionary) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                AnimatedVisibility(visible = state.dictionaryStatusMessage != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.dismissDictionaryStatus() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(34.dp)
                         ) {
-                            Text(
-                                text = state.dictionaryStatusMessage ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = stringResource(R.string.ic_close_desc),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Keyboard,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(R.string.settings_title),
+                            style = MaterialTheme.typography.titleLarge
+                        )
                     }
-                }
-                if (state.enabledLanguages.size > 1) {
-                    Row(
+                },
+                actions = {
+                    FilledTonalButton(
+                        onClick = { showImePicker(context) },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .minimumInteractiveComponentSize()
+                            .padding(end = 10.dp)
+                            .testTag("topbar_switch_ime")
                     ) {
-                        state.enabledLanguages.forEach { lang ->
-                            FilterChip(
-                                selected = lang.locale == state.activeDictLocale,
-                                onClick = { viewModel.selectDictionaryTargetLocale(lang.locale) },
-                                label = { Text(lang.displayName) }
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardAlt,
+                            contentDescription = stringResource(R.string.change_keyboard),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.setup_select_keyboard),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (!state.isImeEnabled || !state.isImeSelected) {
+                    item(key = "setup_hero") {
+                        SetupHeroCard(
+                            isEnabled = state.isImeEnabled,
+                            isSelected = state.isImeSelected,
+                            onOpenSystemSettings = { openSystemInputSettings(context) },
+                            onSelectKeyboard = { showImePicker(context) }
+                        )
+                    }
+                }
+
+                item(key = "live_preview") {
+                    KeyboardLivePreviewCard(state = state)
+                }
+
+                item(key = "playground") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 1.dp
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.typing_playground_title),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                                if (playgroundText.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = { playgroundText = "" },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("playground_clear_button")
+                                    ) {
+                                        Text(stringResource(R.string.remove))
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = playgroundText,
+                                onValueChange = { playgroundText = it },
+                                placeholder = { Text(stringResource(R.string.typing_playground_hint)) },
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences
+                                ),
+                                minLines = 3,
+                                maxLines = 5,
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("typing_playground_input")
                             )
                         }
                     }
-                    ExpressiveDivider()
                 }
-                ExpressiveActionRow(
-                    icon = Icons.Rounded.UploadFile,
-                    title = stringResource(R.string.import_language_dict_title),
-                    subtitle = "${state.activeDictDisplayName} • ${stringResource(R.string.import_language_dict_summary)}",
-                    trailingBadge = if (state.importedDictWordCount > 0) "${state.importedDictWordCount}" else null,
-                    testTag = "action_import_language_dict"
-                ) {
-                    languageDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
-                }
-                AnimatedVisibility(visible = state.importedDictWordCount > 0) {
-                    Column {
-                        ExpressiveDivider()
-                        ExpressiveActionRow(
-                            icon = Icons.Rounded.DeleteSweep,
-                            title = stringResource(R.string.clear_language_dict_title),
-                            subtitle = state.activeDictDisplayName,
-                            testTag = "action_clear_language_dict"
-                        ) { viewModel.clearLanguageDictionary(state.activeDictLocale) }
-                    }
-                }
-                AnimatedVisibility(visible = state.learnedWordCount > 0) {
-                    Column {
-                        ExpressiveDivider()
-                        ExpressiveActionRow(
-                            icon = Icons.Rounded.DeleteSweep,
-                            title = stringResource(R.string.clear_learned_words_title),
-                            trailingBadge = "${state.learnedWordCount}",
-                            testTag = "action_clear_learned_words"
-                        ) { viewModel.clearLearnedWords() }
-                    }
-                }
-                ExpressiveDivider()
-                ExpressiveActionRow(
-                    icon = Icons.Rounded.EmojiEmotions,
-                    title = stringResource(R.string.import_emoji_dict_title),
-                    subtitle = stringResource(R.string.import_emoji_dict_summary),
-                    trailingBadge = if (state.importedEmojiCount > 0) "${state.importedEmojiCount}" else null,
-                    testTag = "action_import_emoji_dict"
-                ) {
-                    emojiDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
-                }
-                AnimatedVisibility(visible = state.importedEmojiCount > 0) {
-                    Column {
-                        ExpressiveDivider()
-                        ExpressiveActionRow(
-                            icon = Icons.Rounded.DeleteSweep,
-                            title = stringResource(R.string.clear_emoji_dict_title),
-                            testTag = "action_clear_emoji_dict"
-                        ) { viewModel.clearEmojiDictionary() }
-                    }
-                }
-            }
-        }
 
-        item {
-            SectionHeader("Gestures & input")
-            ExpressiveSettingsGroup {
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Swipe,
-                    title = stringResource(R.string.space_swipe),
-                    checked = state.spaceSwipe,
-                    testTag = "switch_space_swipe"
-                ) { viewModel.setBooleanPref(Settings.PREF_SPACE_SWIPE, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Backspace,
-                    title = stringResource(R.string.delete_swipe),
-                    checked = state.deleteSwipe,
-                    testTag = "switch_delete_swipe"
-                ) { viewModel.setBooleanPref(Settings.PREF_DELETE_SWIPE, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.TextFields,
-                    title = stringResource(R.string.auto_cap),
-                    subtitle = stringResource(R.string.auto_cap_summary),
-                    checked = state.autoCap,
-                    testTag = "switch_auto_cap"
-                ) { viewModel.setBooleanPref(Settings.PREF_AUTO_CAP, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Language,
-                    title = stringResource(R.string.show_language_switch_key),
-                    checked = state.showLanguageSwitchKey,
-                    testTag = "switch_lang_key"
-                ) { viewModel.setBooleanPref(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.KeyboardAlt,
-                    title = stringResource(R.string.pref_enable_ime_switch),
-                    checked = state.enableImeSwitch,
-                    enabled = state.showLanguageSwitchKey,
-                    testTag = "switch_ime_switch"
-                ) { viewModel.setBooleanPref(Settings.PREF_ENABLE_IME_SWITCH, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Expand,
-                    title = stringResource(R.string.pref_use_on_screen),
-                    subtitle = stringResource(R.string.pref_use_on_screen_summary),
-                    checked = state.useOnScreen,
-                    testTag = "switch_use_on_screen"
-                ) { viewModel.setBooleanPref(Settings.PREF_USE_ON_SCREEN, it) }
-            }
-        }
+                item(key = "languages_section") {
+                    SectionHeader(stringResource(R.string.user_languages))
+                    ExpressiveSettingsGroup {
+                        state.enabledLanguages.forEachIndexed { index, lang ->
+                            if (index > 0) {
+                                ExpressiveDivider()
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable { selectedLanguageForLayout = lang }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .testTag("language_card_${lang.locale}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = lang.locale.take(2).uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = lang.displayName,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    val layoutLine = lang.enabledLayouts.joinToString(" • ") { it.layoutDisplayName }
+                                    val summaryLine = if (lang.importedWordCount > 0) {
+                                        "$layoutLine • ${lang.importedWordCount} words"
+                                    } else {
+                                        layoutLine
+                                    }
+                                    Text(
+                                        text = summaryLine,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (state.enabledLanguages.size > 1) {
+                                    IconButton(
+                                        onClick = { viewModel.removeLanguage(lang.locale) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("remove_lang_${lang.locale}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = stringResource(R.string.remove_language),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (state.availableLanguages.isNotEmpty()) {
+                            ExpressiveDivider()
+                            ExpressiveActionRow(
+                                icon = Icons.Rounded.Add,
+                                title = stringResource(R.string.add_language),
+                                testTag = "action_add_language"
+                            ) { showAddLanguageSheet = true }
+                        }
+                    }
+                }
 
-        item {
-            SectionHeader(stringResource(R.string.settings_screen_key_press))
-            ExpressiveSettingsGroup {
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.Vibration,
-                    title = stringResource(R.string.vibrate_on_keypress),
-                    checked = state.vibrateOn,
-                    testTag = "switch_vibrate"
-                ) { viewModel.setBooleanPref(Settings.PREF_VIBRATE_ON, it) }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.VolumeUp,
-                    title = stringResource(R.string.sound_on_keypress),
-                    checked = state.soundOn,
-                    testTag = "switch_sound"
-                ) { viewModel.setBooleanPref(Settings.PREF_SOUND_ON, it) }
-                AnimatedVisibility(visible = state.soundOn) {
-                    Column {
+                item(key = "theme_section") {
+                    SectionHeader(stringResource(R.string.settings_screen_theme))
+                    ThemeCarousel(
+                        selectedThemeId = state.themeId,
+                        hasCustomColor = state.hasCustomColor,
+                        customColor = state.customColor,
+                        onSelectTheme = { viewModel.setThemeId(it) }
+                    )
+                }
+
+                item(key = "custom_color_section") {
+                    CustomColorPickerCard(
+                        enabled = state.customColorSupport &&
+                            !state.restrictedKeys.contains(Settings.PREF_KEYBOARD_COLOR),
+                        hasCustomColor = state.hasCustomColor,
+                        customColor = state.customColor,
+                        onSelectColor = { viewModel.setCustomColor(it) },
+                        onResetDefault = { viewModel.clearCustomColor() }
+                    )
+                }
+
+                item(key = "keys_layout_section") {
+                    SectionHeader(stringResource(R.string.settings_section_keys_layout))
+                    ExpressiveSettingsGroup {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SegmentedPillSelector(
+                                title = stringResource(R.string.key_shape_title),
+                                options = listOf(
+                                    Settings.SHAPE_ROUNDED to stringResource(R.string.key_shape_rounded),
+                                    Settings.SHAPE_SQUIRCLE to stringResource(R.string.key_shape_squircle),
+                                    Settings.SHAPE_PILL to stringResource(R.string.key_shape_pill)
+                                ),
+                                selected = state.keyShape,
+                                onSelect = { viewModel.setKeyShape(it) }
+                            )
+                        }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Layers,
+                            title = stringResource(R.string.key_elevation_title),
+                            subtitle = stringResource(R.string.key_elevation_summary),
+                            checked = state.keyElevation,
+                            enabled = state.themeId == KeyboardTheme.THEME_ID_M3E ||
+                                state.themeId == KeyboardTheme.THEME_ID_M3E_BORDERLESS,
+                            testTag = "switch_key_elevation"
+                        ) { viewModel.setKeyElevation(it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Pin,
+                            title = stringResource(R.string.show_number_row),
+                            checked = state.showNumberRow,
+                            testTag = "switch_number_row"
+                        ) { viewModel.setBooleanPref(Settings.PREF_SHOW_NUMBER_ROW, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.FormatSize,
+                            title = stringResource(R.string.show_special_chars),
+                            checked = state.showSpecialChars,
+                            testTag = "switch_special_chars"
+                        ) { viewModel.setBooleanPref(Settings.PREF_SHOW_SPECIAL_CHARS, it) }
+                    }
+                }
+
+                item(key = "size_spacing_section") {
+                    SectionHeader(stringResource(R.string.settings_section_size_spacing))
+                    ExpressiveSettingsGroup {
+                        ExpressiveSliderRow(
+                            icon = Icons.Rounded.Height,
+                            title = stringResource(R.string.prefs_keyboard_height_settings),
+                            valueLabel = "${state.keyboardHeightPercent}%",
+                            value = state.keyboardHeightPercent.toFloat(),
+                            valueRange = 50f..150f,
+                            steps = 19,
+                            enabled = !state.restrictedKeys.contains(Settings.PREF_KEYBOARD_HEIGHT),
+                            onValueChangeFinished = { viewModel.setKeyboardHeightPercent(it.toInt()) },
+                            onResetDefault = { viewModel.resetKeyboardHeight() }
+                        )
                         ExpressiveDivider()
                         ExpressiveSliderRow(
-                            icon = Icons.Rounded.GraphicEq,
-                            title = stringResource(R.string.prefs_keypress_sound_volume_settings),
-                            valueLabel = "${state.soundVolumePercent}%",
-                            value = state.soundVolumePercent.toFloat(),
+                            icon = Icons.Rounded.DragHandle,
+                            title = stringResource(R.string.prefs_bottom_offset_portrait_settings),
+                            valueLabel = "${state.bottomOffsetDp} dp",
+                            value = state.bottomOffsetDp.toFloat(),
                             valueRange = 0f..100f,
                             steps = 0,
-                            onValueChangeFinished = { viewModel.setSoundVolumePercent(it.toInt()) }
+                            enabled = !state.restrictedKeys.contains(Settings.PREF_BOTTOM_OFFSET_PORTRAIT),
+                            onValueChangeFinished = { viewModel.setBottomOffsetDp(it.toInt()) },
+                            onResetDefault = { viewModel.resetBottomOffset() }
                         )
                     }
                 }
-                ExpressiveDivider()
-                ExpressiveSwitchRow(
-                    icon = Icons.Rounded.TouchApp,
-                    title = stringResource(R.string.popup_on_keypress),
-                    checked = state.popupOn,
-                    testTag = "switch_popup"
-                ) { viewModel.setBooleanPref(Settings.PREF_POPUP_ON, it) }
-                ExpressiveDivider()
-                ExpressiveSliderRow(
-                    icon = Icons.Rounded.Timer,
-                    title = stringResource(R.string.prefs_key_longpress_timeout_settings),
-                    valueLabel = "${state.longPressTimeoutMs}ms",
-                    value = state.longPressTimeoutMs.toFloat(),
-                    valueRange = 100f..700f,
-                    steps = 59,
-                    onValueChangeFinished = { viewModel.setLongPressTimeoutMs(it.toInt()) },
-                    onResetDefault = { viewModel.resetLongPressTimeout() }
-                )
-            }
-        }
 
-        item {
-            SectionHeader("About")
-            ExpressiveSettingsGroup {
-                ExpressiveActionRow(
-                    icon = Icons.Rounded.Policy,
-                    title = stringResource(R.string.privacy_policy),
-                    testTag = "action_privacy_policy"
-                ) { openUrl(context, privacyUrl) }
-                ExpressiveDivider()
-                ExpressiveActionRow(
-                    icon = Icons.Rounded.Description,
-                    title = stringResource(R.string.license),
-                    testTag = "action_license"
-                ) { openUrl(context, licenseUrl) }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LanguagesTab(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-    modifier: Modifier = Modifier
-) {
-    var selectedLanguageForLayout by remember { mutableStateOf<EnabledLanguageItem?>(null) }
-    var importTargetLocale by remember { mutableStateOf<String?>(null) }
-    val langSheetDictLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        val locale = importTargetLocale
-        if (uri != null && locale != null) {
-            viewModel.importLanguageDictionary(locale, uri)
-        }
-    }
-
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            SectionHeader(stringResource(R.string.user_languages))
-        }
-
-        items(state.enabledLanguages, key = { it.locale }) { lang ->
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable { selectedLanguageForLayout = lang }
-                    .testTag("language_card_${lang.locale}"),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 1.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = lang.locale.take(2).uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                item(key = "toolbar_clipboard_section") {
+                    SectionHeader(stringResource(R.string.settings_section_toolbar_clipboard))
+                    ExpressiveSettingsGroup {
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Tune,
+                            title = stringResource(R.string.show_toolbar),
+                            subtitle = stringResource(R.string.show_toolbar_summary),
+                            checked = state.showToolbar,
+                            testTag = "switch_show_toolbar"
+                        ) { viewModel.setBooleanPref(Settings.PREF_SHOW_TOOLBAR, it) }
+                        AnimatedVisibility(visible = state.showToolbar) {
+                            Column {
+                                ExpressiveDivider()
+                                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.pinned_toolbar_tools_title),
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.pinned_toolbar_tools_summary),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        PINNABLE_TOOLBAR_OPTIONS.forEach { option ->
+                                            val isPinned = state.pinnedToolbarTools.contains(option.id)
+                                            FilterChip(
+                                                selected = isPinned,
+                                                onClick = { viewModel.togglePinnedToolbarTool(option.id) },
+                                                label = { Text(stringResource(option.labelRes)) },
+                                                leadingIcon = if (isPinned) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("pin_tool_${option.id}")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.ContentPaste,
+                            title = stringResource(R.string.clipboard_history),
+                            subtitle = stringResource(R.string.clipboard_history_summary),
+                            checked = state.clipboardHistoryEnabled,
+                            testTag = "switch_clipboard_history"
+                        ) { viewModel.setBooleanPref(Settings.PREF_CLIPBOARD_HISTORY, it) }
+                        AnimatedVisibility(visible = state.clipboardItemCount > 0) {
+                            Column {
+                                ExpressiveDivider()
+                                ExpressiveActionRow(
+                                    icon = Icons.Rounded.DeleteSweep,
+                                    title = stringResource(R.string.clear_clipboard_history),
+                                    trailingBadge = "${state.clipboardItemCount}",
+                                    testTag = "action_clear_clipboard"
+                                ) { viewModel.clearClipboardHistory() }
+                            }
                         }
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = lang.displayName,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        val layoutLine = lang.enabledLayouts.joinToString(" • ") { it.layoutDisplayName }
-                        val summaryLine = if (lang.importedWordCount > 0) {
-                            "$layoutLine • ${lang.importedWordCount} words"
-                        } else {
-                            layoutLine
-                        }
-                        Text(
-                            text = summaryLine,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                }
+
+                item(key = "smart_typing_section") {
+                    SectionHeader(stringResource(R.string.settings_section_smart_typing))
+                    ExpressiveSettingsGroup {
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.TextFields,
+                            title = stringResource(R.string.auto_cap),
+                            subtitle = stringResource(R.string.auto_cap_summary),
+                            checked = state.autoCap,
+                            testTag = "switch_auto_cap"
+                        ) { viewModel.setBooleanPref(Settings.PREF_AUTO_CAP, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.SpaceBar,
+                            title = stringResource(R.string.double_space_period),
+                            subtitle = stringResource(R.string.double_space_period_summary),
+                            checked = state.doubleSpacePeriod,
+                            testTag = "switch_double_space_period"
+                        ) { viewModel.setBooleanPref(Settings.PREF_DOUBLE_SPACE_PERIOD, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Gesture,
+                            title = stringResource(R.string.glide_typing_title),
+                            subtitle = stringResource(R.string.glide_typing_summary),
+                            checked = state.glideTyping,
+                            testTag = "switch_glide_typing"
+                        ) { viewModel.setBooleanPref(Settings.PREF_GLIDE_TYPING, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Spellcheck,
+                            title = stringResource(R.string.word_suggestions_title),
+                            subtitle = stringResource(R.string.word_suggestions_summary),
+                            checked = state.wordSuggestions,
+                            testTag = "switch_word_suggestions"
+                        ) { viewModel.setBooleanPref(Settings.PREF_WORD_SUGGESTIONS, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.EmojiEmotions,
+                            title = stringResource(R.string.emoji_suggestions_title),
+                            subtitle = stringResource(R.string.emoji_suggestions_summary),
+                            checked = state.emojiSuggestions,
+                            enabled = state.wordSuggestions,
+                            testTag = "switch_emoji_suggestions"
+                        ) { viewModel.setBooleanPref(Settings.PREF_EMOJI_SUGGESTIONS, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.SpaceBar,
+                            title = stringResource(R.string.auto_space_suggestion_title),
+                            subtitle = stringResource(R.string.auto_space_suggestion_summary),
+                            checked = state.autoSpaceSuggestion,
+                            enabled = state.wordSuggestions,
+                            testTag = "switch_auto_space_suggestion"
+                        ) { viewModel.setBooleanPref(Settings.PREF_AUTO_SPACE_SUGGESTION, it) }
                     }
-                    if (state.enabledLanguages.size > 1) {
-                        IconButton(
-                            onClick = { viewModel.removeLanguage(lang.locale) },
-                            modifier = Modifier.testTag("remove_lang_${lang.locale}")
+                }
+
+                item(key = "dictionaries_section") {
+                    SectionHeader(stringResource(R.string.dictionaries_section_title))
+                    ExpressiveSettingsGroup {
+                        if (state.isImportingDictionary) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        AnimatedVisibility(visible = state.dictionaryStatusMessage != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { viewModel.dismissDictionaryStatus() }
+                                    .testTag("dictionary_status_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = state.dictionaryStatusMessage ?: "",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = stringResource(R.string.ic_close_desc),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (state.enabledLanguages.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                state.enabledLanguages.forEach { lang ->
+                                    FilterChip(
+                                        selected = lang.locale == state.activeDictLocale,
+                                        onClick = { viewModel.selectDictionaryTargetLocale(lang.locale) },
+                                        label = { Text(lang.displayName) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("dict_lang_chip_${lang.locale}")
+                                    )
+                                }
+                            }
+                            ExpressiveDivider()
+                        }
+                        ExpressiveActionRow(
+                            icon = Icons.Rounded.UploadFile,
+                            title = stringResource(R.string.import_language_dict_title),
+                            subtitle = "${state.activeDictDisplayName} • ${stringResource(R.string.import_language_dict_summary)}",
+                            trailingBadge = if (state.importedDictWordCount > 0) "${state.importedDictWordCount}" else null,
+                            testTag = "action_import_language_dict"
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = stringResource(R.string.remove_language),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            importTargetLocale = state.activeDictLocale
+                            languageDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                        }
+                        AnimatedVisibility(visible = state.importedDictWordCount > 0) {
+                            Column {
+                                ExpressiveDivider()
+                                ExpressiveActionRow(
+                                    icon = Icons.Rounded.DeleteSweep,
+                                    title = stringResource(R.string.clear_language_dict_title),
+                                    subtitle = state.activeDictDisplayName,
+                                    testTag = "action_clear_language_dict"
+                                ) { viewModel.clearLanguageDictionary(state.activeDictLocale) }
+                            }
+                        }
+                        AnimatedVisibility(visible = state.learnedWordCount > 0) {
+                            Column {
+                                ExpressiveDivider()
+                                ExpressiveActionRow(
+                                    icon = Icons.Rounded.DeleteSweep,
+                                    title = stringResource(R.string.clear_learned_words_title),
+                                    trailingBadge = "${state.learnedWordCount}",
+                                    testTag = "action_clear_learned_words"
+                                ) { viewModel.clearLearnedWords() }
+                            }
+                        }
+                        ExpressiveDivider()
+                        ExpressiveActionRow(
+                            icon = Icons.Rounded.EmojiEmotions,
+                            title = stringResource(R.string.import_emoji_dict_title),
+                            subtitle = stringResource(R.string.import_emoji_dict_summary),
+                            trailingBadge = if (state.importedEmojiCount > 0) "${state.importedEmojiCount}" else null,
+                            testTag = "action_import_emoji_dict"
+                        ) {
+                            emojiDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                        }
+                        AnimatedVisibility(visible = state.importedEmojiCount > 0) {
+                            Column {
+                                ExpressiveDivider()
+                                ExpressiveActionRow(
+                                    icon = Icons.Rounded.DeleteSweep,
+                                    title = stringResource(R.string.clear_emoji_dict_title),
+                                    testTag = "action_clear_emoji_dict"
+                                ) { viewModel.clearEmojiDictionary() }
+                            }
                         }
                     }
+                }
+
+                item(key = "gestures_input_section") {
+                    SectionHeader(stringResource(R.string.settings_section_gestures_input))
+                    ExpressiveSettingsGroup {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            SegmentedPillSelector(
+                                title = stringResource(R.string.one_handed_mode_title),
+                                options = listOf(
+                                    Settings.ONE_HANDED_OFF to stringResource(R.string.one_handed_off),
+                                    Settings.ONE_HANDED_LEFT to stringResource(R.string.one_handed_left),
+                                    Settings.ONE_HANDED_RIGHT to stringResource(R.string.one_handed_right)
+                                ),
+                                selected = state.oneHandedMode,
+                                onSelect = { viewModel.setOneHandedMode(it) }
+                            )
+                        }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Swipe,
+                            title = stringResource(R.string.space_swipe),
+                            checked = state.spaceSwipe,
+                            testTag = "switch_space_swipe"
+                        ) { viewModel.setBooleanPref(Settings.PREF_SPACE_SWIPE, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Backspace,
+                            title = stringResource(R.string.delete_swipe),
+                            checked = state.deleteSwipe,
+                            testTag = "switch_delete_swipe"
+                        ) { viewModel.setBooleanPref(Settings.PREF_DELETE_SWIPE, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Language,
+                            title = stringResource(R.string.show_language_switch_key),
+                            checked = state.showLanguageSwitchKey,
+                            testTag = "switch_lang_key"
+                        ) { viewModel.setBooleanPref(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.KeyboardAlt,
+                            title = stringResource(R.string.pref_enable_ime_switch),
+                            checked = state.enableImeSwitch,
+                            enabled = state.showLanguageSwitchKey,
+                            testTag = "switch_ime_switch"
+                        ) { viewModel.setBooleanPref(Settings.PREF_ENABLE_IME_SWITCH, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Expand,
+                            title = stringResource(R.string.pref_use_on_screen),
+                            subtitle = stringResource(R.string.pref_use_on_screen_summary),
+                            checked = state.useOnScreen,
+                            testTag = "switch_use_on_screen"
+                        ) { viewModel.setBooleanPref(Settings.PREF_USE_ON_SCREEN, it) }
+                    }
+                }
+
+                item(key = "keypress_section") {
+                    SectionHeader(stringResource(R.string.settings_screen_key_press))
+                    ExpressiveSettingsGroup {
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Vibration,
+                            title = stringResource(R.string.vibrate_on_keypress),
+                            checked = state.vibrateOn,
+                            testTag = "switch_vibrate"
+                        ) { viewModel.setBooleanPref(Settings.PREF_VIBRATE_ON, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.VolumeUp,
+                            title = stringResource(R.string.sound_on_keypress),
+                            checked = state.soundOn,
+                            testTag = "switch_sound"
+                        ) { viewModel.setBooleanPref(Settings.PREF_SOUND_ON, it) }
+                        AnimatedVisibility(visible = state.soundOn) {
+                            Column {
+                                ExpressiveDivider()
+                                ExpressiveSliderRow(
+                                    icon = Icons.Rounded.GraphicEq,
+                                    title = stringResource(R.string.prefs_keypress_sound_volume_settings),
+                                    valueLabel = "${state.soundVolumePercent}%",
+                                    value = state.soundVolumePercent.toFloat(),
+                                    valueRange = 0f..100f,
+                                    steps = 0,
+                                    onValueChangeFinished = { viewModel.setSoundVolumePercent(it.toInt()) }
+                                )
+                            }
+                        }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.TouchApp,
+                            title = stringResource(R.string.popup_on_keypress),
+                            checked = state.popupOn,
+                            testTag = "switch_popup"
+                        ) { viewModel.setBooleanPref(Settings.PREF_POPUP_ON, it) }
+                        ExpressiveDivider()
+                        ExpressiveSliderRow(
+                            icon = Icons.Rounded.Timer,
+                            title = stringResource(R.string.prefs_key_longpress_timeout_settings),
+                            valueLabel = "${state.longPressTimeoutMs}ms",
+                            value = state.longPressTimeoutMs.toFloat(),
+                            valueRange = 100f..700f,
+                            steps = 59,
+                            onValueChangeFinished = { viewModel.setLongPressTimeoutMs(it.toInt()) },
+                            onResetDefault = { viewModel.resetLongPressTimeout() }
+                        )
+                    }
+                }
+
+                item(key = "about_section") {
+                    SectionHeader(stringResource(R.string.settings_section_about))
+                    ExpressiveSettingsGroup {
+                        ExpressiveActionRow(
+                            icon = Icons.Rounded.Policy,
+                            title = stringResource(R.string.privacy_policy),
+                            testTag = "action_privacy_policy"
+                        ) { openUrl(context, privacyUrl) }
+                        ExpressiveDivider()
+                        ExpressiveActionRow(
+                            icon = Icons.Rounded.Description,
+                            title = stringResource(R.string.license),
+                            testTag = "action_license"
+                        ) { openUrl(context, licenseUrl) }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
@@ -1152,11 +863,13 @@ private fun LanguagesTab(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(16.dp))
                             .clickable(enabled = !isChecked || canDisable) {
                                 viewModel.toggleSubtype(subtype, !isChecked)
                             }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .testTag("layout_toggle_${subtype.locale}_${subtype.keyboardLayoutSet}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1179,9 +892,12 @@ private fun LanguagesTab(
                     FilledTonalButton(
                         onClick = {
                             importTargetLocale = currentTarget.locale
-                            langSheetDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                            languageDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("sheet_import_dict_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.UploadFile,
@@ -1192,12 +908,109 @@ private fun LanguagesTab(
                         Text(stringResource(R.string.import_language_dict_title))
                     }
                     if (currentTarget.importedWordCount > 0) {
-                        TextButton(onClick = { viewModel.clearLanguageDictionary(currentTarget.locale) }) {
+                        TextButton(
+                            onClick = { viewModel.clearLanguageDictionary(currentTarget.locale) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("sheet_clear_dict_button")
+                        ) {
                             Text(stringResource(R.string.remove))
                         }
                     }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+
+    if (showAddLanguageSheet) {
+        AddLanguageSheet(
+            availableLanguages = state.availableLanguages,
+            onDismiss = { showAddLanguageSheet = false },
+            onSelectLocale = { locale ->
+                viewModel.addLanguage(locale)
+                showAddLanguageSheet = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun SetupHeroCard(
+    isEnabled: Boolean,
+    isSelected: Boolean,
+    onOpenSystemSettings: () -> Unit,
+    onSelectKeyboard: () -> Unit
+) {
+    val gradient = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
+        )
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(gradient)
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEnabled) {
+                            stringResource(R.string.setup_step_switch_title)
+                        } else {
+                            stringResource(R.string.setup_step_enable_title)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            if (!isEnabled) {
+                Text(
+                    text = stringResource(R.string.setup_step_enable_desc),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Button(
+                    onClick = onOpenSystemSettings,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("setup_enable_button")
+                ) {
+                    Text(stringResource(R.string.setup_open_settings))
+                }
+            } else if (!isSelected) {
+                Text(
+                    text = stringResource(R.string.setup_step_switch_desc),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Button(
+                    onClick = onSelectKeyboard,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("setup_select_button")
+                ) {
+                    Text(stringResource(R.string.setup_select_keyboard))
+                }
             }
         }
     }
@@ -1238,10 +1051,12 @@ private fun AddLanguageSheet(
                 value = query,
                 onValueChange = { query = it },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                placeholder = { Text("Search languages") },
+                placeholder = { Text(stringResource(R.string.search_languages_hint)) },
                 singleLine = true,
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_language_search_input")
             )
             Spacer(modifier = Modifier.height(10.dp))
             LazyColumn(
@@ -1253,9 +1068,11 @@ private fun AddLanguageSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { onSelectLocale(item.locale) }
-                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
+                            .testTag("add_language_item_${item.locale}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {

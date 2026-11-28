@@ -37,10 +37,11 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
     }
 
     private val maxWordsInRam: Int
-        get() = if (isLowRamDevice) 12_000 else 25_000
+        get() = if (isLowRamDevice) 9_000 else 16_000
 
     private class LoadedDict(
-        val lang: String,
+        val key: String,
+        val locale: Locale,
         val words: Array<String>,
         val freqs: IntArray,
         val buckets: HashMap<Char, IntRange>
@@ -50,7 +51,16 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
     private var activeDict: LoadedDict? = null
 
     @Volatile
-    private var requestedLang: String = "en"
+    private var requestedPrimaryLang: String = "en"
+
+    @Volatile
+    private var requestedLocale: Locale = Locale.ENGLISH
+
+    @Volatile
+    private var requestedSecondaryLangs: List<String> = emptyList()
+
+    @Volatile
+    private var requestedKey: String = "en"
 
     private val learnedLock = Any()
     private val learnedWords = LinkedHashMap<String, Int>(64, 0.75f, true)
@@ -65,65 +75,107 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
     private fun importedFile(lang: String): File = File(dictDir(), "lang_${normalizeLang(lang)}.tsv")
     private fun learnedFile(): File = File(dictDir(), "user_learned.tsv")
 
-    fun ensureLoaded(locale: Locale?) {
-        val lang = normalizeLang(locale?.language ?: "en")
-        requestedLang = lang
+    @JvmOverloads
+    fun ensureLoaded(locale: Locale?, secondaryLocales: List<Locale> = emptyList()) {
+        val safeLocale = locale ?: Locale.ENGLISH
+        val primaryLang = normalizeLang(safeLocale.language.ifEmpty { "en" })
+        val secLangs = secondaryLocales
+            .asSequence()
+            .map { normalizeLang(it.language) }
+            .filter { it.isNotEmpty() && it != primaryLang }
+            .distinct()
+            .take(3)
+            .toList()
+        val key = buildLangKey(primaryLang, secLangs)
+        requestedPrimaryLang = primaryLang
+        requestedLocale = safeLocale
+        requestedSecondaryLangs = secLangs
+        requestedKey = key
         val current = activeDict
-        if (current != null && current.lang == lang) return
+        if (current != null && current.key == key) return
         ioExecutor.execute {
-            if (requestedLang != lang && activeDict?.lang == requestedLang) return@execute
-            loadForLanguageSync(lang)
+            if (requestedKey != key && activeDict?.key == requestedKey) return@execute
+            loadForLanguagesSync(primaryLang, safeLocale, secLangs, key)
         }
     }
 
     fun reloadCurrentLanguage() {
-        val lang = requestedLang
+        val primary = requestedPrimaryLang
+        val locale = requestedLocale
+        val sec = requestedSecondaryLangs
+        val key = requestedKey
         ioExecutor.execute {
-            loadForLanguageSync(lang)
+            loadForLanguagesSync(primary, locale, sec, key)
         }
     }
 
-    private fun loadForLanguageSync(lang: String) {
-        ensureLearnedLoaded()
-        val combined = HashMap<String, Int>(2048)
+    private fun buildLangKey(primary: String, secondary: List<String>): String {
+        return if (secondary.isEmpty()) primary else "$primary|${secondary.joinToString(",")}"
+    }
 
-        // Built-in compact core English starter vocabulary (~950 high-frequency words)
-        if (lang == "en") {
-            val core = CORE_EN_WORDS.split(' ')
+    private fun loadLanguageSource(
+        combined: HashMap<String, Int>,
+        lang: String,
+        scalePercent: Int,
+        maxImportedRead: Int
+    ) {
+        val coreWords = CORE_WORD_MAP[lang]
+        if (coreWords != null) {
+            val core = coreWords.split(' ')
             var rank = core.size
             for (w in core) {
                 if (w.isNotEmpty()) {
-                    combined[w] = 100 + rank * 2
+                    val weight = ((100 + rank * 2) * scalePercent) / 100
+                    val prev = combined[w] ?: 0
+                    if (weight > prev) combined[w] = weight
                     rank--
                 }
             }
         }
 
-        // Overlay user-imported dictionary for this language (or fallback exact file)
         val file = importedFile(lang)
         if (file.exists()) {
             try {
                 BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8), 8192).use { br ->
                     var line = br.readLine()
                     var count = 0
-                    val cap = maxWordsInRam
-                    while (line != null && count < cap) {
+                    while (line != null && count < maxImportedRead) {
                         val tab = line.indexOf('\t')
                         if (tab > 0) {
                             val word = line.substring(0, tab)
-                            val freq = line.substring(tab + 1).toIntOrNull() ?: 50
+                            val rawFreq = line.substring(tab + 1).toIntOrNull() ?: 50
+                            val freq = (rawFreq * scalePercent) / 100
                             val prev = combined[word] ?: 0
-                            combined[word] = maxOf(prev, freq)
+                            if (freq > prev) combined[word] = freq
                             count++
                         } else if (line.isNotEmpty()) {
+                            val freq = (50 * scalePercent) / 100
                             val prev = combined[line] ?: 0
-                            combined[line] = maxOf(prev, 50)
+                            if (freq > prev) combined[line] = freq
                             count++
                         }
                         line = br.readLine()
                     }
                 }
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun loadForLanguagesSync(
+        primaryLang: String,
+        primaryLocale: Locale,
+        secondaryLangs: List<String>,
+        key: String
+    ) {
+        ensureLearnedLoaded()
+        val combined = HashMap<String, Int>(2048)
+
+        loadLanguageSource(combined, primaryLang, 100, maxWordsInRam)
+        if (secondaryLangs.isNotEmpty()) {
+            val secCap = maxOf(1500, maxWordsInRam / (secondaryLangs.size + 2))
+            for (secLang in secondaryLangs) {
+                loadLanguageSource(combined, secLang, 72, secCap)
             }
         }
 
@@ -145,7 +197,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
 
         val words = Array(entries.size) { entries[it].key }
         val freqs = IntArray(entries.size) { entries[it].value }
-        val buckets = HashMap<Char, IntRange>(32)
+        val buckets = HashMap<Char, IntRange>(48)
         var i = 0
         while (i < words.size) {
             val c = words[i][0]
@@ -154,7 +206,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             buckets[c] = start until i
         }
 
-        activeDict = LoadedDict(lang, words, freqs, buckets)
+        activeDict = LoadedDict(key, primaryLocale, words, freqs, buckets)
     }
 
     fun getStats(localeTag: String): DictionaryStats {
@@ -178,7 +230,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         val lang = normalizeLang(localeTag)
         val file = importedFile(lang)
         if (file.exists()) file.delete()
-        if (requestedLang == lang) {
+        if (requestedPrimaryLang == lang || lang in requestedSecondaryLangs) {
             reloadCurrentLanguage()
         }
     }
@@ -195,8 +247,8 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
     fun learnWord(rawWord: String) {
         val w = rawWord.trim()
         if (w.length < 2 || w.length > 32) return
-        if (!w.all { it.isLetter() || it == '\'' }) return
-        val lower = w.lowercase(Locale.ROOT)
+        if (!w.all { isValidWordChar(it) }) return
+        val lower = w.lowercase(requestedLocale)
         ioExecutor.execute {
             ensureLearnedLoaded()
             synchronized(learnedLock) {
@@ -209,7 +261,12 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                 persistLearnedLocked()
             }
             if (activeDict?.words?.binarySearch(lower)?.let { it < 0 } != false) {
-                loadForLanguageSync(requestedLang)
+                loadForLanguagesSync(
+                    requestedPrimaryLang,
+                    requestedLocale,
+                    requestedSecondaryLangs,
+                    requestedKey
+                )
             }
         }
     }
@@ -278,8 +335,13 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             }
         }
 
-        if (requestedLang == lang) {
-            loadForLanguageSync(lang)
+        if (requestedPrimaryLang == lang || lang in requestedSecondaryLangs) {
+            loadForLanguagesSync(
+                requestedPrimaryLang,
+                requestedLocale,
+                requestedSecondaryLangs,
+                requestedKey
+            )
         }
         return sortedByFreq.size
     }
@@ -379,7 +441,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
     private fun putWord(out: HashMap<String, Int>, raw: String, freq: Int) {
         val clean = raw.trim().lowercase(Locale.ROOT)
         if (clean.length !in 1..32) return
-        if (!clean.all { it.isLetter() || it == '\'' || it == '-' }) return
+        if (!clean.all { isValidWordChar(it) }) return
         val safeFreq = freq.coerceIn(1, 100_000)
         val prev = out[clean] ?: 0
         if (safeFreq > prev) out[clean] = safeFreq
@@ -392,11 +454,16 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
     ): List<String> {
         if (rawPrefix.isEmpty()) return emptyList()
         val dict = activeDict ?: run {
-            loadForLanguageSync(requestedLang)
+            loadForLanguagesSync(
+                requestedPrimaryLang,
+                requestedLocale,
+                requestedSecondaryLangs,
+                requestedKey
+            )
             activeDict
         } ?: return emptyList()
 
-        val lower = rawPrefix.lowercase(Locale.ROOT)
+        val lower = rawPrefix.lowercase(dict.locale)
         val words = dict.words
         val freqs = dict.freqs
         if (words.isEmpty()) return emptyList()
@@ -499,12 +566,17 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
 
     fun ensureActiveLoadedSync() {
         if (activeDict == null) {
-            loadForLanguageSync(requestedLang)
+            loadForLanguagesSync(
+                requestedPrimaryLang,
+                requestedLocale,
+                requestedSecondaryLangs,
+                requestedKey
+            )
         }
     }
 
     fun trimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             activeDict = null
             synchronized(learnedLock) {
                 learnedWords.clear()
@@ -625,12 +697,19 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             return if (sep > 0) clean.substring(0, sep) else clean
         }
 
-        fun applyCasePattern(word: String, pattern: String): String {
+        private fun isValidWordChar(c: Char): Boolean {
+            if (c.isLetter() || c == '\'' || c == '-') return true
+            val type = Character.getType(c)
+            return type == Character.NON_SPACING_MARK.toInt()
+                || type == Character.COMBINING_SPACING_MARK.toInt()
+        }
+
+        fun applyCasePattern(word: String, pattern: String, locale: Locale = Locale.ROOT): String {
             if (pattern.isEmpty() || word.isEmpty()) return word
             val allUpper = pattern.length >= 2 && pattern.all { !it.isLetter() || it.isUpperCase() }
-            if (allUpper) return word.uppercase(Locale.ROOT)
+            if (allUpper) return word.uppercase(locale)
             if (pattern[0].isUpperCase()) {
-                return word.replaceFirstChar { it.titlecase(Locale.ROOT) }
+                return word.replaceFirstChar { it.titlecase(locale) }
             }
             return word
         }
@@ -917,5 +996,124 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             "working works workshop world worried worry worth would wound wrap write writer writing " +
             "wrong yard yeah year yell yellow yes yesterday yet yield you young your yours yourself " +
             "youth zone"
+
+        private const val CORE_ES_WORDS =
+            "de la que el en y a los se del las por un para con no una su al lo como más pero sus le ya " +
+            "o este sí porque esta entre cuando muy sin sobre también me hasta hay donde quien desde todo " +
+            "nos durante todos uno les ni contra otros ese eso ante ellos e esto mí antes algunos qué unos " +
+            "yo otro otras otra él tanto esa estos mucho quienes nada muchos cual poco ella estar estas " +
+            "hola gracias buenos días buenas tardes noches adiós por favor perdón disculpa bien mal sí claro " +
+            "casa trabajo tiempo vida día año mundo hombre mujer niño amigo familia agua comida café pan " +
+            "tiempo ahora hoy mañana ayer siempre nunca aquí allí luego después antes bien mejor peor " +
+            "hacer decir ir ver dar saber querer llegar pasar deber poner parecer quedar creer hablar " +
+            "llevar dejar seguir encontrar llamar venir pensar salir volver tomar conocer vivir sentir " +
+            "tener hacer poder ser estar haber ir ver dar saber querer llegar pasar deber poner"
+
+        private const val CORE_FR_WORDS =
+            "de la le et les des en un du une que est pour qui dans ce il pas sur plus par avec ne se " +
+            "son au tout mais ou comme on nous vous ils elle cette bien faire dire aller voir savoir " +
+            "pouvoir vouloir falloir devoir venir prendre donner trouver parler mettre aimer passer croire " +
+            "bonjour merci salut oui non pardon désolé d'accord matin soir nuit aujourd'hui demain hier " +
+            "toujours jamais maintenant bientôt maison travail ami famille temps jour année vie monde eau " +
+            "pain café repas téléphone message photo musique livre ville rue voiture train avion bon " +
+            "grand petit nouveau beau très beaucoup trop peu encore déjà ici là pourquoi comment quand"
+
+        private const val CORE_DE_WORDS =
+            "der die und in den von zu das mit sich des auf für ist im dem nicht ein eine als auch es " +
+            "an werden aus er hat dass sie nach wird bei einer um am sind noch wie einem über einen so " +
+            "zum war haben nur oder aber vor zur bis mehr durch man sein wurde sei pro ihr ihre alle " +
+            "hallo danke bitte ja nein entschuldigung guten morgen tag abend nacht heute morgen gestern " +
+            "immer nie jetzt bald gleich gut schlecht groß klein neu alt viel wenig sehr schon wieder " +
+            "haus arbeit freund familie zeit jahr welt wasser essen kaffee brot handy nachricht foto " +
+            "machen sagen gehen sehen kommen geben wissen wollen müssen können sollen dürfen mögen"
+
+        private const val CORE_ID_WORDS =
+            "yang di dan itu dengan untuk tidak ini dari dalam akan pada juga saya kamu kita mereka " +
+            "dia ada bisa dapat harus mau ingin sudah belum lagi masih sangat paling lebih kurang banyak " +
+            "sedikit semua beberapa setiap atau tetapi karena jika kalau agar supaya sehingga ketika saat " +
+            "halo hai terima kasih maaf permisi tolong ya tidak oke baik buruk besar kecil baru lama " +
+            "pagi siang sore malam hari minggu bulan tahun sekarang nanti besok kemarin selalu pernah " +
+            "rumah kerja sekolah teman keluarga makan minum air kopi nasi roti jalan mobil motor pesan " +
+            "buat lihat dengar tahu pikir rasa ambil beri datang pergi pulang tidur bangun baca tulis"
+
+        private const val CORE_MS_WORDS =
+            "yang dan di ke dari untuk dengan pada adalah ini itu tidak ada akan telah sudah masih lagi " +
+            "juga saya awak kamu kita mereka dia boleh mahu hendak mesti perlu sangat paling lebih kurang " +
+            "semua setiap atau tetapi kerana jika bila apabila semasa selepas sebelum antara tentang " +
+            "hai helo terima kasih maaf tolong ya tidak baik elok besar kecil baru lama pagi petang malam " +
+            "hari minggu bulan tahun sekarang nanti esok semalam selalu pernah rumah kerja sekolah kawan " +
+            "keluarga makan minum air kopi nasi jalan kereta mesej gambar buat lihat dengar tahu ambil"
+
+        private const val CORE_PT_WORDS =
+            "de a o que e do da em um para é com não uma os no se na por mais as dos como mas foi ao " +
+            "ele das tem à seu sua ou ser quando muito há nos já está eu também só pelo pela até isso " +
+            "olá obrigado obrigada bom dia boa tarde noite tchau sim não desculpa por favor tudo bem " +
+            "casa trabalho tempo vida dia ano mundo amigo família água comida café pão hoje amanhã ontem " +
+            "sempre nunca agora depois antes grande pequeno novo bom melhor fazer dizer ir ver dar saber"
+
+        private const val CORE_IT_WORDS =
+            "di e il la che in a un per è non una sono con si mi ti lo li le ma come più da al del " +
+            "dei delle degli nel nella su sul sulla tra fra questo questa quello quella tutto tutti " +
+            "ciao grazie prego scusa buongiorno buonasera buonanotte arrivederci sì no va bene ottimo " +
+            "casa lavoro tempo vita giorno anno mondo amico famiglia acqua cibo caffè pane oggi domani " +
+            "ieri sempre nunca mai adesso prima dopo grande piccolo nuovo buono fare dire andare vedere"
+
+        private const val CORE_NL_WORDS =
+            "de en van ik te dat die in een hij het niet zijn is was op aan met als voor had er maar " +
+            "om hem dan zou of wat mijn men dit zo door over ze zich bij ook tot je mij uit der daar " +
+            "hallo dank je bedankt alsjeblieft sorry goedemorgen goedemiddag goedenavond tot ziens ja nee " +
+            "huis werk tijd leven dag jaar wereld vriend familie water eten koffie brood vandaag morgen " +
+            "gisteren altijd nooit nu straks later groot klein nieuw goed beter maken zeggen gaan zien"
+
+        private const val CORE_TR_WORDS =
+            "bir ve bu da de için ile ne o ben sen biz siz onlar var yok çok daha en ama fakat veya " +
+            "gibi kadar için göre sonra önce şimdi hemen yarın dün bugün her hiç bazen hep evet hayır " +
+            "merhaba selam teşekkürler sağ ol lütfen özür dilerim günaydın iyi akşamlar iyi geceler " +
+            "ev iş zaman hayat gün yıl dünya arkadaş aile su yemek kahve ekmek telefon mesaj fotoğraf " +
+            "yapmak söylemek gitmek gelmek görmek bilmek istemek almak vermek sevmek güzel iyi büyük küçük"
+
+        private const val CORE_PL_WORDS =
+            "i w na z do nie się o to że jest jak co za od po ale czy już tak tylko jeszcze bardzo " +
+            "cześć dzień dobry dobry wieczór dobranoc dziękuję proszę przepraszam tak nie dobrze źle " +
+            "dom praca czas życie dzień rok świat przyjaciel rodzina woda jedzenie kawa chleb dzisiaj " +
+            "jutro wczoraj zawsze nigdy teraz potem wcześniej duży mały nowy dobry zrobić powiedzieć iść"
+
+        private const val CORE_VI_WORDS =
+            "và là của có không được cho trong với này đó một những các đã đang sẽ rất quá lắm " +
+            "xin chào cảm ơn xin lỗi làm ơn vâng dạ không tốt xấu lớn nhỏ mới cũ hôm nay ngày mai " +
+            "hôm qua luôn không bao giờ bây giờ sau trước nhà việc làm bạn gia đình nước ăn uống cà phê"
+
+        private const val CORE_RU_WORDS =
+            "и в не на я что тот быть с а весь это как она по но они к у ты из мы за вы так же от " +
+            "привет здравствуйте спасибо пожалуйста извините хорошо плохо да нет сегодня завтра вчера " +
+            "всегда никогда сейчас потом дом работа время жизнь день год мир друг семья вода еда кофе"
+
+        private const val CORE_AR_WORDS =
+            "في من على إلى أن هذا هذه مع لا ما هو هي نحن هم كان عن أو ثم كل بعض غير بين عند منذ " +
+            "مرحبا أهلا شكرا عفوا من فضلك نعم لا جيد ممتاز اليوم غدا أمس دائما أبدا الآن بعد قبل " +
+            "بيت عمل وقت حياة يوم سنة عالم صديق عائلة ماء طعام قهوة هاتف رسالة"
+
+        private const val CORE_HI_WORDS =
+            "है हैं में की के को का से और पर यह वह नहीं एक भी तो ही कि जो आप हम मैं तुम वे था थी थे " +
+            "नमस्ते धन्यवाद कृपया माफ कीजिए हाँ नहीं अच्छा ठीक बहुत आज कल अभी हमेशा कभी घर काम समय " +
+            "दिन साल दुनिया दोस्त परिवार पानी खाना चाय फोन संदेश"
+
+        private val CORE_WORD_MAP: Map<String, String> = mapOf(
+            "en" to CORE_EN_WORDS,
+            "es" to CORE_ES_WORDS,
+            "fr" to CORE_FR_WORDS,
+            "de" to CORE_DE_WORDS,
+            "id" to CORE_ID_WORDS,
+            "ms" to CORE_MS_WORDS,
+            "pt" to CORE_PT_WORDS,
+            "it" to CORE_IT_WORDS,
+            "nl" to CORE_NL_WORDS,
+            "tr" to CORE_TR_WORDS,
+            "pl" to CORE_PL_WORDS,
+            "vi" to CORE_VI_WORDS,
+            "ru" to CORE_RU_WORDS,
+            "ar" to CORE_AR_WORDS,
+            "hi" to CORE_HI_WORDS
+        )
     }
 }

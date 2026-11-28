@@ -44,14 +44,14 @@
     <dimen name="config_key_preview_offset_lxx">45dp</dimen>
     <dimen name="config_key_preview_height_lxx">122dp</dimen>
     <dimen name="config_key_preview_width_lxx">70dp</dimen>
-    <fraction name="config_key_preview_text_ratio">90%</fraction>
-    <fraction name="config_key_letter_ratio_lxx">65%</fraction>
-    <fraction name="config_key_large_letter_ratio_lxx">90%</fraction>
-    <fraction name="config_key_label_ratio_lxx">40%</fraction>
-    <fraction name="config_key_hint_letter_ratio_lxx">30%</fraction>
-    <fraction name="config_key_hint_label_ratio_lxx">30%</fraction>
-    <fraction name="config_key_shifted_letter_hint_ratio_lxx">40%</fraction>
-    <fraction name="config_language_on_spacebar_text_ratio">40.000%</fraction>
+    <fraction name="config_key_preview_text_ratio">74%</fraction>
+    <fraction name="config_key_letter_ratio_lxx">50%</fraction>
+    <fraction name="config_key_large_letter_ratio_lxx">52%</fraction>
+    <fraction name="config_key_label_ratio_lxx">34%</fraction>
+    <fraction name="config_key_hint_letter_ratio_lxx">23%</fraction>
+    <fraction name="config_key_hint_label_ratio_lxx">19%</fraction>
+    <fraction name="config_key_shifted_letter_hint_ratio_lxx">34%</fraction>
+    <fraction name="config_language_on_spacebar_text_ratio">34.0%</fraction>
 
     <!-- For 5-row keyboard -->
     <!-- config_key_vertical_gap_5row is calculated to match config_key_horizontal_gap from the

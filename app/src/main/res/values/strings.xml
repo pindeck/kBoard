@@ -44,7 +44,7 @@
     <!-- Option to enable auto capitalization of sentences -->
     <string name="auto_cap">Auto-capitalization</string>
     <!-- Description for option to enable auto capitalization of sentences -->
-    <string name="auto_cap_summary">Capitalize the first word of each sentence</string>
+    <string name="auto_cap_summary">Capitalize after comma, period, or new line</string>
 
     <!-- Preference for input language selection -->
     <string name="select_language">Languages</string>
@@ -179,6 +179,13 @@
     <string name="clipboard_pinned">Pinned</string>
     <string name="clipboard_recent">Recent</string>
     <string name="clipboard_clear_unpinned">Clear unpinned</string>
+    <string name="clipboard_clear_pinned">Clear pinned</string>
+    <string name="pinned_toolbar_tools_title">Pinned quick tools</string>
+    <string name="pinned_toolbar_tools_summary">Show only selected tools on the quick toolbar (long-press any tool on the keyboard to pin or unpin)</string>
+    <string name="toolbar_more_tools">More tools</string>
+    <string name="toolbar_expand">Expand toolbar</string>
+    <string name="toolbar_collapse">Collapse toolbar</string>
+    <string name="toolbar_dismiss_paste">Dismiss paste suggestion</string>
     <string name="text_edit_select">Select</string>
     <string name="text_edit_select_all">Select all</string>
     <string name="text_edit_cut">Cut</string>
@@ -192,6 +199,7 @@
     <string name="emoji_no_results">No matching emoji</string>
     <string name="typing_playground_title">Try your keyboard</string>
     <string name="typing_playground_hint">Tap here to test themes, glide typing, suggestions, emoji &amp; clipboard…</string>
+    <string name="settings_title">Settings</string>
     <string name="setup_step_enable_title">Enable Simple Keyboard</string>
     <string name="setup_step_enable_desc">Turn on Simple Keyboard in Android system input settings.</string>
     <string name="setup_step_switch_title">Switch active keyboard</string>
@@ -202,4 +210,12 @@
     <string name="ic_close_desc">Close</string>
     <string name="spoken_description_delete">Delete</string>
     <string name="spoken_description_forward_delete">Forward delete</string>
+    <string name="settings_section_toolbar_clipboard">Quick toolbar &amp; clipboard</string>
+    <string name="settings_section_keys_layout">Keys &amp; layout</string>
+    <string name="settings_section_size_spacing">Size &amp; spacing</string>
+    <string name="settings_section_smart_typing">Smart typing</string>
+    <string name="settings_section_gestures_input">Gestures &amp; input</string>
+    <string name="settings_section_about">About</string>
+    <string name="search_languages_hint">Search languages</string>
+    <string name="emoji_suggestions_short">Emoji</string>
 </resources>

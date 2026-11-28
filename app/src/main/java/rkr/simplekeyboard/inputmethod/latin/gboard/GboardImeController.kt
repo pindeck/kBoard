@@ -117,6 +117,8 @@ class GboardImeController(
                 override fun onClipPaste(item: ClipboardItem) {
                     latinIme.performHapticClick()
                     latinIme.commitGboardText(item.text)
+                    clipboardManager.markTextPasted(item.text)
+                    refreshToolbarAndActivePanel()
                 }
 
                 override fun onClosePanel() {
@@ -161,6 +163,8 @@ class GboardImeController(
                 override fun onPaste() {
                     latinIme.performHapticClick()
                     latinIme.pasteFromClipboard()
+                    clipboardManager.markTextPasted(null)
+                    refreshToolbarAndActivePanel()
                 }
 
                 override fun onBackspace() {
@@ -220,7 +224,7 @@ class GboardImeController(
             override fun onQuickPaste(item: ClipboardItem) {
                 latinIme.performHapticClick()
                 latinIme.commitGboardText(item.text)
-                clipboardManager.dismissQuickPaste()
+                clipboardManager.markTextPasted(item.text)
                 refreshToolbarAndActivePanel()
             }
 
@@ -233,6 +237,16 @@ class GboardImeController(
             override fun onSuggestionSelected(index: Int, suggestion: String) {
                 latinIme.performHapticClick()
                 latinIme.onSuggestionSelected(index, suggestion)
+            }
+
+            override fun onTogglePinTool(toolId: String) {
+                latinIme.performHapticClick()
+                val updated = Settings.readPinnedToolbarTools(prefs).toMutableSet()
+                if (!updated.add(toolId)) {
+                    updated.remove(toolId)
+                }
+                Settings.writePinnedToolbarTools(prefs, updated)
+                refreshToolbarAndActivePanel()
             }
         }
 
@@ -363,7 +377,8 @@ class GboardImeController(
             setPanelMode(ImePanelMode.KEYBOARD)
         }
         emojiPanelRef?.releaseViews()
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        clipboardPanelRef?.releaseViews()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             emojiPanelRef = null
             clipboardPanelRef = null
             textEditPanelRef = null
@@ -385,8 +400,9 @@ class GboardImeController(
         val settings = currentSettings ?: Settings.getInstance().current
         val oneHanded = (settings?.mOneHandedMode ?: Settings.readOneHandedMode(prefs)) != Settings.ONE_HANDED_OFF
         val numberRow = settings?.mShowNumberRow ?: Settings.readShowNumberRow(prefs)
+        val pinnedTools = Settings.readPinnedToolbarTools(prefs)
         val quickPaste = clipboardManager.getQuickPasteItem()
-        toolbarView.updateState(activeMode, oneHanded, numberRow, quickPaste)
+        toolbarView.updateState(activeMode, oneHanded, numberRow, quickPaste, pinnedTools)
         if (activeMode == ImePanelMode.CLIPBOARD) {
             clipboardPanelRef?.refreshItems()
         }

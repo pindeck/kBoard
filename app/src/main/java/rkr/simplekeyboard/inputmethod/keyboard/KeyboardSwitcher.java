@@ -18,6 +18,7 @@
 
 package rkr.simplekeyboard.inputmethod.keyboard;
 
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.res.Resources;
 import android.os.Build;
@@ -396,6 +397,9 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         deallocateMemory();
         if (mGboardController != null) {
             mGboardController.trimMemory(level);
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            KeyboardLayoutSet.trimMemory();
         }
     }
 

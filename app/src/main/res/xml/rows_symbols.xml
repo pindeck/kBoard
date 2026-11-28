@@ -28,8 +28,16 @@
     <Row
         latin:keyWidth="10%p"
         >
-        <include
-            latin:keyboardLayout="@xml/rowkeys_symbols1" />
+        <switch>
+            <case latin:showNumberRow="true">
+                <include
+                    latin:keyboardLayout="@xml/rowkeys_symbols_top" />
+            </case>
+            <default>
+                <include
+                    latin:keyboardLayout="@xml/rowkeys_symbols1" />
+            </default>
+        </switch>
     </Row>
     <Row
         latin:keyWidth="10%p"

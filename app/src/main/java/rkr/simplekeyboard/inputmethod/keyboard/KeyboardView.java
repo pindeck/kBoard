@@ -102,6 +102,7 @@ public class KeyboardView extends View {
     protected KeyboardTheme mTheme;
     private String mKeyShape = Settings.SHAPE_ROUNDED;
     private boolean mKeyElevation = true;
+    private final float mDensity;
 
     // The maximum key label width in the proportion to the key width.
     private static final float MAX_LABEL_RATIO = 0.90f;
@@ -172,6 +173,7 @@ public class KeyboardView extends View {
         mKeyVisualAttributes = KeyVisualAttributes.newInstance(keyAttr);
         keyAttr.recycle();
 
+        mDensity = context.getResources().getDisplayMetrics().density;
         mPaint.setAntiAlias(true);
     }
 
@@ -394,30 +396,39 @@ public class KeyboardView extends View {
             return;
         }
         final Drawable current = stateDrawable.getCurrent();
-        final float density = getResources().getDisplayMetrics().density;
         final float targetRadius;
         if (key.isActionKey() || key.getCode() == Constants.CODE_SPACE) {
             targetRadius = Math.min(keyWidth, keyHeight) * 0.5f;
         } else if (Settings.SHAPE_SQUIRCLE.equals(mKeyShape)) {
-            targetRadius = 6f * density;
+            targetRadius = 6f * mDensity;
         } else if (Settings.SHAPE_PILL.equals(mKeyShape)) {
             targetRadius = Math.min(keyWidth, keyHeight) * 0.45f;
         } else {
-            targetRadius = 12f * density;
+            targetRadius = 12f * mDensity;
         }
+        final int targetAlpha = mKeyElevation ? 255 : 0;
         if (current instanceof LayerDrawable) {
             final LayerDrawable layers = (LayerDrawable) current;
             if (layers.getNumberOfLayers() == 2) {
-                layers.getDrawable(0).setAlpha(mKeyElevation ? 255 : 0);
+                final Drawable shadow = layers.getDrawable(0);
+                if (shadow.getAlpha() != targetAlpha) {
+                    shadow.setAlpha(targetAlpha);
+                }
             }
             for (int i = 0; i < layers.getNumberOfLayers(); i++) {
                 final Drawable layer = layers.getDrawable(i);
                 if (layer instanceof GradientDrawable) {
-                    ((GradientDrawable) layer).setCornerRadius(targetRadius);
+                    final GradientDrawable gd = (GradientDrawable) layer;
+                    if (gd.getCornerRadius() != targetRadius) {
+                        gd.setCornerRadius(targetRadius);
+                    }
                 }
             }
         } else if (current instanceof GradientDrawable) {
-            ((GradientDrawable) current).setCornerRadius(targetRadius);
+            final GradientDrawable gd = (GradientDrawable) current;
+            if (gd.getCornerRadius() != targetRadius) {
+                gd.setCornerRadius(targetRadius);
+            }
         }
     }
 
@@ -496,6 +507,13 @@ public class KeyboardView extends View {
                 // The hint label is placed just right of the key label. Used mainly on
                 // "phone number" layout.
                 hintX = labelX + params.mHintLabelOffCenterRatio * labelCharWidth;
+                final float availableHintWidth = keyWidth - hintX - 5.0f * mDensity;
+                if (availableHintWidth > 0.0f) {
+                    final float hintWidth = TypefaceUtils.getStringWidth(hintLabel, paint);
+                    if (hintWidth > availableHintWidth) {
+                        paint.setTextSize(paint.getTextSize() * (availableHintWidth / hintWidth));
+                    }
+                }
                 if (key.isAlignHintLabelToBottom(mDefaultKeyLabelFlags)) {
                     hintBaseline = labelBaseline;
                 } else {

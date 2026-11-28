@@ -54,10 +54,15 @@ data class SettingsUiState(
     val bottomOffsetDp: Int = 0,
     val oneHandedMode: Int = Settings.ONE_HANDED_OFF,
     val showToolbar: Boolean = true,
+    val pinnedToolbarTools: Set<String> = setOf(
+        Settings.TOOL_EMOJI,
+        Settings.TOOL_CLIPBOARD,
+        Settings.TOOL_SETTINGS
+    ),
     val clipboardHistoryEnabled: Boolean = true,
     val clipboardItemCount: Int = 0,
     val doubleSpacePeriod: Boolean = true,
-    val showNumberRow: Boolean = false,
+    val showNumberRow: Boolean = true,
     val showSpecialChars: Boolean = true,
     val spaceSwipe: Boolean = true,
     val deleteSwipe: Boolean = true,
@@ -214,6 +219,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             bottomOffsetDp = Settings.readBottomOffsetPortrait(prefs),
             oneHandedMode = Settings.readOneHandedMode(prefs),
             showToolbar = Settings.readShowToolbar(prefs),
+            pinnedToolbarTools = Settings.readPinnedToolbarTools(prefs),
             clipboardHistoryEnabled = Settings.readClipboardHistoryEnabled(prefs),
             clipboardItemCount = clipboardManager.getItems().size,
             doubleSpacePeriod = Settings.readDoubleSpacePeriod(prefs),
@@ -404,6 +410,17 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun resetLongPressTimeout() {
         prefs.edit().remove(Settings.PREF_KEY_LONGPRESS_TIMEOUT).apply()
+        refreshState()
+    }
+
+    fun togglePinnedToolbarTool(toolId: String) {
+        val current = Settings.readPinnedToolbarTools(prefs).toMutableSet()
+        if (current.contains(toolId)) {
+            current.remove(toolId)
+        } else {
+            current.add(toolId)
+        }
+        Settings.writePinnedToolbarTools(prefs, current)
         refreshState()
     }
 

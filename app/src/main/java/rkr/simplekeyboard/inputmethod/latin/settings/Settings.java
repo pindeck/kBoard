@@ -31,6 +31,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
 
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -74,6 +75,16 @@ public final class Settings extends BroadcastReceiver implements SharedPreferenc
     public static final String PREF_EMOJI_SUGGESTIONS = "pref_emoji_suggestions";
     public static final String PREF_AUTO_SPACE_SUGGESTION = "pref_auto_space_suggestion";
     public static final String PREF_GLIDE_TYPING = "pref_glide_typing";
+    public static final String PREF_PINNED_TOOLBAR_TOOLS = "pref_pinned_toolbar_tools";
+
+    public static final String TOOL_EMOJI = "emoji";
+    public static final String TOOL_CLIPBOARD = "clipboard";
+    public static final String TOOL_TEXT_EDIT = "text_edit";
+    public static final String TOOL_ONE_HANDED = "one_handed";
+    public static final String TOOL_NUMBER_ROW = "number_row";
+    public static final String TOOL_SETTINGS = "settings";
+    public static final String DEFAULT_PINNED_TOOLBAR_TOOLS =
+            TOOL_EMOJI + "," + TOOL_CLIPBOARD + "," + TOOL_SETTINGS;
 
     public static final String SHAPE_ROUNDED = "rounded";
     public static final String SHAPE_SQUIRCLE = "squircle";
@@ -265,7 +276,7 @@ public final class Settings extends BroadcastReceiver implements SharedPreferenc
     }
 
     public static boolean readShowNumberRow(final SharedPreferences prefs) {
-        return prefs.getBoolean(PREF_SHOW_NUMBER_ROW, false);
+        return prefs.getBoolean(PREF_SHOW_NUMBER_ROW, true);
     }
 
     public static boolean readSpaceSwipeEnabled(final SharedPreferences prefs) {
@@ -318,6 +329,25 @@ public final class Settings extends BroadcastReceiver implements SharedPreferenc
 
     public static boolean readGlideTypingEnabled(final SharedPreferences prefs) {
         return prefs.getBoolean(PREF_GLIDE_TYPING, true);
+    }
+
+    public static Set<String> readPinnedToolbarTools(final SharedPreferences prefs) {
+        final String raw = prefs.getString(PREF_PINNED_TOOLBAR_TOOLS, DEFAULT_PINNED_TOOLBAR_TOOLS);
+        final Set<String> result = new LinkedHashSet<>();
+        if (raw == null || raw.trim().isEmpty()) {
+            return result;
+        }
+        for (final String token : raw.split(",")) {
+            final String trimmed = token.trim();
+            if (!trimmed.isEmpty()) {
+                result.add(trimmed);
+            }
+        }
+        return result;
+    }
+
+    public static void writePinnedToolbarTools(final SharedPreferences prefs, final Set<String> tools) {
+        prefs.edit().putString(PREF_PINNED_TOOLBAR_TOOLS, String.join(",", tools)).apply();
     }
 
     public static boolean hasCustomKeyboardColor(final SharedPreferences prefs) {

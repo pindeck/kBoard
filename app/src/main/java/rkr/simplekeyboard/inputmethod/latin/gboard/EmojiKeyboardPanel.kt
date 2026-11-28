@@ -1,6 +1,7 @@
 package rkr.simplekeyboard.inputmethod.latin.gboard
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -8,11 +9,14 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.BaseAdapter
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ListView
 import android.widget.TextView
 import rkr.simplekeyboard.inputmethod.R
 
@@ -28,16 +32,20 @@ class EmojiKeyboardPanel(context: Context) : LinearLayout(context) {
 
     private var themeColors: ImeThemeColors = ImeThemeColors.resolve(context)
     private var selectedCategoryId: String = "recent"
-    private var selectedTagKeyword: String = ""
     private val density = resources.displayMetrics.density
 
-    private val filterChipsRow: LinearLayout
-    private val emojiScroll: ScrollView
-    private val emojiGridContainer: LinearLayout
+    private val emojiListView: ListView
+    private val emojiAdapter = EmojiGridAdapter()
     private val bottomBar: LinearLayout
     private val abcButton: TextView
     private val categoryTabsRow: LinearLayout
     private val backspaceButton: ImageButton
+
+    private val tileClickListener = OnClickListener { view ->
+        val symbol = view.tag as? String ?: return@OnClickListener
+        EmojiRepository.recordRecentEmoji(context, symbol)
+        listener?.onEmojiSelected(symbol)
+    }
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private val backspaceRepeater = object : Runnable {
@@ -51,32 +59,15 @@ class EmojiKeyboardPanel(context: Context) : LinearLayout(context) {
         orientation = VERTICAL
         setPadding(dp(6), dp(4), dp(6), dp(6))
 
-        // Quick keyword filter pills (Happy, Love, Hands, Fire, Food, Kaomoji)
-        filterChipsRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(2), dp(4), dp(4))
-        }
-        val filterScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(filterChipsRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        }
-        addView(filterScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
-
-        // Scrollable emoji grid
-        emojiGridContainer = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(4))
-        }
-        emojiScroll = ScrollView(context).apply {
+        emojiListView = ListView(context).apply {
+            divider = null
+            dividerHeight = 0
             isVerticalScrollBarEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            addView(emojiGridContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            adapter = emojiAdapter
         }
-        addView(emojiScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(emojiListView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Bottom navigation bar: [ABC] [categories...] [⌫]
         bottomBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -152,50 +143,13 @@ class EmojiKeyboardPanel(context: Context) : LinearLayout(context) {
         abcButton.setTextColor(colors.textPrimary)
         backspaceButton.background = colors.pillRippleDrawable(colors.functionalContainer, dp(18).toFloat())
         backspaceButton.setColorFilter(colors.textPrimary)
-        rebuildFilterChips()
         rebuildCategoryTabs()
-        rebuildEmojiGrid()
+        emojiAdapter.notifyDataSetChanged()
     }
 
     fun refreshContent() {
-        rebuildFilterChips()
         rebuildCategoryTabs()
-        rebuildEmojiGrid()
-    }
-
-    private fun rebuildFilterChips() {
-        filterChipsRow.removeAllViews()
-        val c = themeColors
-        for ((label, keyword) in EmojiRepository.quickFilterTags) {
-            val active = selectedTagKeyword == keyword && (keyword.isNotEmpty() || selectedCategoryId != "recent")
-            val isAll = keyword.isEmpty() && selectedTagKeyword.isEmpty()
-            val highlighted = (keyword.isNotEmpty() && selectedTagKeyword == keyword) || isAll
-            val chip = TextView(context).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = if (highlighted) Typeface.create(c.typeface, Typeface.BOLD) else c.typeface
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(4), dp(12), dp(4))
-                setTextColor(if (highlighted) c.onAccent else c.textPrimary)
-                background = c.pillRippleDrawable(
-                    if (highlighted) c.accent else c.surfaceContainer,
-                    dp(16).toFloat()
-                )
-                setOnClickListener {
-                    selectedTagKeyword = keyword
-                    if (keyword == "kaomoji") {
-                        selectedCategoryId = "kaomoji"
-                        selectedTagKeyword = ""
-                    }
-                    emojiScroll.scrollTo(0, 0)
-                    refreshContent()
-                }
-            }
-            val lp = LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
-                marginEnd = dp(6)
-            }
-            filterChipsRow.addView(chip, lp)
-        }
+        rebuildEmojiRows()
     }
 
     private fun rebuildCategoryTabs() {
@@ -206,7 +160,7 @@ class EmojiKeyboardPanel(context: Context) : LinearLayout(context) {
             tabs.add(Triple(cat.id, cat.icon, cat.label))
         }
         for ((id, icon, label) in tabs) {
-            val active = selectedTagKeyword.isEmpty() && selectedCategoryId == id
+            val active = selectedCategoryId == id
             val tabView = TextView(context).apply {
                 text = icon
                 contentDescription = label
@@ -214,14 +168,15 @@ class EmojiKeyboardPanel(context: Context) : LinearLayout(context) {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (id == "kaomoji") 11f else 17f)
                 setTextColor(if (active) c.onAccent else c.textPrimary)
                 background = c.pillRippleDrawable(
-                    if (active) c.accent else android.graphics.Color.TRANSPARENT,
+                    if (active) c.accent else Color.TRANSPARENT,
                     dp(16).toFloat()
                 )
                 setOnClickListener {
-                    selectedTagKeyword = ""
-                    selectedCategoryId = id
-                    emojiScroll.scrollTo(0, 0)
-                    refreshContent()
+                    if (selectedCategoryId != id) {
+                        selectedCategoryId = id
+                        emojiListView.setSelection(0)
+                        refreshContent()
+                    }
                 }
             }
             val lp = LayoutParams(dp(42), dp(36)).apply {
@@ -231,85 +186,193 @@ class EmojiKeyboardPanel(context: Context) : LinearLayout(context) {
         }
     }
 
-    private fun rebuildEmojiGrid() {
-        emojiGridContainer.removeAllViews()
-        val c = themeColors
-        val entries: List<EmojiEntry> = if (selectedTagKeyword.isNotEmpty()) {
-            EmojiRepository.filterByKeyword(context, selectedTagKeyword)
-        } else if (selectedCategoryId == "recent") {
+    private fun rebuildEmojiRows() {
+        val entries: List<EmojiEntry> = if (selectedCategoryId == "recent") {
             EmojiRepository.getRecentEmojis(context)
         } else {
-            EmojiRepository.getCategories(context).firstOrNull { it.id == selectedCategoryId }?.items ?: emptyList()
+            EmojiRepository.getCategories(context).firstOrNull { it.id == selectedCategoryId }?.items
+                ?: emptyList()
         }
 
         if (entries.isEmpty()) {
-            val emptyView = TextView(context).apply {
-                text = context.getString(R.string.emoji_no_results)
-                gravity = Gravity.CENTER
-                typeface = c.typeface
-                setTextColor(c.textSecondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(dp(16), dp(32), dp(16), dp(32))
-            }
-            emojiGridContainer.addView(emptyView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            emojiAdapter.submitRows(listOf(EmojiRow.Empty))
             return
         }
 
-        val isKaomoji = selectedCategoryId == "kaomoji" || selectedTagKeyword == "kaomoji"
-        val columns = if (isKaomoji) 2 else 7
-        val rowHeight = if (isKaomoji) dp(48) else dp(46)
-        val radius = dp(12).toFloat()
-
-        var index = 0
-        while (index < entries.size) {
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+        val isKaomoji = selectedCategoryId == "kaomoji"
+        val cols = if (isKaomoji) KAOMOJI_COLS else EMOJI_COLS
+        val rows = ArrayList<EmojiRow>((entries.size + cols - 1) / cols)
+        var i = 0
+        while (i < entries.size) {
+            val end = minOf(i + cols, entries.size)
+            val slice = ArrayList<String>(end - i)
+            for (k in i until end) {
+                slice.add(entries[k].symbol)
             }
-            for (col in 0 until columns) {
-                val lp = LayoutParams(0, rowHeight, 1f).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
-                }
-                if (index < entries.size) {
-                    val entry = entries[index++]
-                    val tile = TextView(context).apply {
-                        text = entry.symbol
-                        gravity = Gravity.CENTER
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isKaomoji) 14f else 24f)
-                        setTextColor(c.textPrimary)
-                        background = c.pillRippleDrawable(
-                            if (isKaomoji) c.keySurface else android.graphics.Color.TRANSPARENT,
-                            radius
-                        )
-                        setOnClickListener {
-                            EmojiRepository.recordRecentEmoji(context, entry.symbol)
-                            listener?.onEmojiSelected(entry.symbol)
-                        }
-                    }
-                    row.addView(tile, lp)
-                } else {
-                    row.addView(View(context), lp)
-                }
-            }
-            val rowLp = LayoutParams(LayoutParams.MATCH_PARENT, rowHeight).apply {
-                bottomMargin = dp(4)
-            }
-            emojiGridContainer.addView(row, rowLp)
+            rows.add(if (isKaomoji) EmojiRow.Kaomoji(slice) else EmojiRow.Emoji(slice))
+            i = end
         }
+        emojiAdapter.submitRows(rows)
     }
 
     fun releaseViews() {
-        emojiGridContainer.removeAllViews()
-        filterChipsRow.removeAllViews()
+        emojiAdapter.submitRows(emptyList())
         categoryTabsRow.removeAllViews()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         repeatHandler.removeCallbacks(backspaceRepeater)
-        emojiGridContainer.removeAllViews()
+        releaseViews()
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
+
+    private sealed class EmojiRow {
+        object Empty : EmojiRow()
+        data class Emoji(val symbols: List<String>) : EmojiRow()
+        data class Kaomoji(val symbols: List<String>) : EmojiRow()
+    }
+
+    private class RowViewHolder(
+        val rowView: LinearLayout,
+        val tiles: Array<TextView>
+    )
+
+    private inner class EmojiGridAdapter : BaseAdapter() {
+        private var rows: List<EmojiRow> = emptyList()
+
+        fun submitRows(newRows: List<EmojiRow>) {
+            rows = newRows
+            notifyDataSetChanged()
+        }
+
+        override fun getCount(): Int = rows.size
+
+        override fun getItem(position: Int): EmojiRow = rows[position]
+
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getViewTypeCount(): Int = 3
+
+        override fun getItemViewType(position: Int): Int = when (rows[position]) {
+            is EmojiRow.Empty -> TYPE_EMPTY
+            is EmojiRow.Emoji -> TYPE_EMOJI
+            is EmojiRow.Kaomoji -> TYPE_KAOMOJI
+        }
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val c = themeColors
+            return when (val row = rows[position]) {
+                is EmojiRow.Empty -> {
+                    val tv = (convertView as? TextView) ?: TextView(context).apply {
+                        text = context.getString(R.string.emoji_no_results)
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setPadding(dp(16), dp(32), dp(16), dp(32))
+                        layoutParams = AbsListView.LayoutParams(
+                            LayoutParams.MATCH_PARENT,
+                            LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    tv.typeface = c.typeface
+                    tv.setTextColor(c.textSecondary)
+                    tv
+                }
+                is EmojiRow.Emoji -> bindGridRow(
+                    convertView = convertView,
+                    symbols = row.symbols,
+                    cols = EMOJI_COLS,
+                    rowHeight = dp(46),
+                    textSizeSp = 24f,
+                    isKaomoji = false
+                )
+                is EmojiRow.Kaomoji -> bindGridRow(
+                    convertView = convertView,
+                    symbols = row.symbols,
+                    cols = KAOMOJI_COLS,
+                    rowHeight = dp(48),
+                    textSizeSp = 14f,
+                    isKaomoji = true
+                )
+            }
+        }
+
+        private fun bindGridRow(
+            convertView: View?,
+            symbols: List<String>,
+            cols: Int,
+            rowHeight: Int,
+            textSizeSp: Float,
+            isKaomoji: Boolean
+        ): View {
+            val c = themeColors
+            val holder: RowViewHolder
+            val view: View
+            if (convertView == null || convertView.tag !is RowViewHolder) {
+                val container = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(2), 0, dp(2), dp(4))
+                    layoutParams = AbsListView.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        rowHeight + dp(4)
+                    )
+                }
+                val radius = dp(12).toFloat()
+                val tiles = Array(cols) {
+                    val tv = TextView(context).apply {
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSp)
+                        setTextColor(c.textPrimary)
+                        background = c.pillRippleDrawable(
+                            if (isKaomoji) c.keySurface else Color.TRANSPARENT,
+                            radius
+                        )
+                        setOnClickListener(tileClickListener)
+                    }
+                    val lp = LayoutParams(0, rowHeight, 1f).apply {
+                        marginStart = dp(2)
+                        marginEnd = dp(2)
+                    }
+                    container.addView(tv, lp)
+                    tv
+                }
+                holder = RowViewHolder(container, tiles)
+                container.tag = holder
+                view = container
+            } else {
+                holder = convertView.tag as RowViewHolder
+                view = convertView
+            }
+
+            val radius = dp(12).toFloat()
+            for (i in 0 until cols) {
+                val tile = holder.tiles[i]
+                if (i < symbols.size) {
+                    val sym = symbols[i]
+                    tile.visibility = View.VISIBLE
+                    tile.tag = sym
+                    tile.text = sym
+                    tile.setTextColor(c.textPrimary)
+                    if (isKaomoji) {
+                        tile.background = c.pillRippleDrawable(c.keySurface, radius)
+                    }
+                } else {
+                    tile.visibility = View.INVISIBLE
+                    tile.tag = null
+                    tile.text = ""
+                }
+            }
+            return view
+        }
+    }
+
+    companion object {
+        private const val EMOJI_COLS = 7
+        private const val KAOMOJI_COLS = 2
+        private const val TYPE_EMPTY = 0
+        private const val TYPE_EMOJI = 1
+        private const val TYPE_KAOMOJI = 2
+    }
 }

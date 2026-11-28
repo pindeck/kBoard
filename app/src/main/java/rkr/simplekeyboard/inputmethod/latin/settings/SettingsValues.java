@@ -24,6 +24,8 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.view.inputmethod.EditorInfo;
 
+import java.util.Set;
+
 import rkr.simplekeyboard.inputmethod.R;
 import rkr.simplekeyboard.inputmethod.latin.InputAttributes;
 
@@ -59,6 +61,7 @@ public class SettingsValues {
     public final boolean mEmojiSuggestionsEnabled;
     public final boolean mAutoSpaceSuggestion;
     public final boolean mGlideTypingEnabled;
+    public final Set<String> mPinnedToolbarTools;
 
     // From the input box
     public final InputAttributes mInputAttributes;
@@ -111,6 +114,7 @@ public class SettingsValues {
         mEmojiSuggestionsEnabled = Settings.readEmojiSuggestionsEnabled(prefs);
         mAutoSpaceSuggestion = Settings.readAutoSpaceSuggestion(prefs);
         mGlideTypingEnabled = Settings.readGlideTypingEnabled(prefs);
+        mPinnedToolbarTools = Settings.readPinnedToolbarTools(prefs);
     }
 
     public boolean isWordSeparator(final int code) {

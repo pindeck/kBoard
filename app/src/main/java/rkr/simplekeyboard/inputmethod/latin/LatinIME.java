@@ -49,6 +49,7 @@ import android.view.inputmethod.EditorInfo;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -91,7 +92,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     private static final int EXTENDED_TOUCHABLE_REGION_HEIGHT = 100;
     private static final int PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT = 2;
     private static final int PENDING_IMS_CALLBACK_DURATION_MILLIS = 800;
-    static final long DELAY_DEALLOCATE_MEMORY_MILLIS = TimeUnit.SECONDS.toMillis(10);
+    static final long DELAY_DEALLOCATE_MEMORY_MILLIS = TimeUnit.SECONDS.toMillis(3);
 
     final Settings mSettings;
     private Locale mLocale;
@@ -288,7 +289,14 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     private void loadSettings() {
         mLocale = mRichImm.getCurrentSubtype().getLocaleObject();
         if (mWordDictionary != null) {
-            mWordDictionary.ensureLoaded(mLocale);
+            final List<Locale> secondaryLocales = new ArrayList<>();
+            for (final Subtype subtype : mRichImm.getEnabledSubtypes(false)) {
+                final Locale loc = subtype.getLocaleObject();
+                if (loc != null && !loc.equals(mLocale)) {
+                    secondaryLocales.add(loc);
+                }
+            }
+            mWordDictionary.ensureLoaded(mLocale, secondaryLocales);
         }
         final EditorInfo editorInfo = getCurrentInputEditorInfo();
         final InputAttributes inputAttributes = new InputAttributes(editorInfo, isFullscreenMode());
@@ -510,6 +518,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         clearGlideUndoState();
         mKeyboardSwitcher.updateSuggestions(Collections.emptyList(), false);
         mKeyboardSwitcher.resetGboardPanelToKeyboard();
+        deallocateMemory();
+        EmojiRepository.INSTANCE.invalidateIndex();
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         if (mainKeyboardView != null) {
             mainKeyboardView.closing();
@@ -973,7 +983,12 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         int start = textBeforeCursor.length();
         while (start > 0) {
             final char c = textBeforeCursor.charAt(start - 1);
-            if (Character.isLetter(c) || c == '\'') {
+            final int type = Character.getType(c);
+            if (Character.isLetter(c)
+                    || c == '\''
+                    || c == '-'
+                    || type == Character.NON_SPACING_MARK
+                    || type == Character.COMBINING_SPACING_MARK) {
                 start--;
             } else {
                 break;

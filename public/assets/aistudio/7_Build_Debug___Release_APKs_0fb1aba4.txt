@@ -1,0 +1,113 @@
+﻿2026-11-28T10:27:37.0510216Z ##[group]Run gradle assembleDebug assembleRelease
+2026-11-28T10:27:37.0510979Z [36;1mgradle assembleDebug assembleRelease[0m
+2026-11-28T10:27:37.0560533Z shell: /usr/bin/bash -e {0}
+2026-11-28T10:27:37.0561013Z env:
+2026-11-28T10:27:37.0561585Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-11-28T10:27:37.0562553Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-11-28T10:27:37.0563400Z   GRADLE_ACTION_ID: gradle/actions/setup-gradle
+2026-11-28T10:27:37.0564029Z   GRADLE_USER_HOME: /home/runner/.gradle
+2026-11-28T10:27:37.0564613Z   GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+2026-11-28T10:27:37.0565465Z   GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+2026-11-28T10:27:37.0566317Z   DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+2026-11-28T10:27:37.0567250Z   DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+2026-11-28T10:27:37.0567961Z   GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+2026-11-28T10:27:37.0568485Z ##[endgroup]
+2026-11-28T10:27:38.4565552Z 
+2026-11-28T10:27:38.4599768Z > Configure project :app
+2026-11-28T10:27:38.4616110Z WARNING: The option setting 'android.usesSdkInManifest.disallowed=false' is deprecated.
+2026-11-28T10:27:38.4627477Z The current default is 'true'.
+2026-11-28T10:27:38.4628410Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4629796Z WARNING: The option setting 'android.sdk.defaultTargetSdkToCompileSdkIfUnset=false' is deprecated.
+2026-11-28T10:27:38.4630934Z The current default is 'true'.
+2026-11-28T10:27:38.4631989Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4632923Z WARNING: The option setting 'android.enableAppCompileTimeRClass=false' is deprecated.
+2026-11-28T10:27:38.4633724Z The current default is 'true'.
+2026-11-28T10:27:38.4634313Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4635297Z WARNING: The option setting 'android.newDsl=false' is deprecated.
+2026-11-28T10:27:38.4635968Z The current default is 'true'.
+2026-11-28T10:27:38.4636557Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4637502Z WARNING: The option setting 'android.r8.optimizedResourceShrinking=false' is deprecated.
+2026-11-28T10:27:38.4638297Z The current default is 'true'.
+2026-11-28T10:27:38.4638932Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4639940Z WARNING: The option setting 'android.defaults.buildfeatures.resvalues=true' is deprecated.
+2026-11-28T10:27:38.4640881Z The current default is 'false'.
+2026-11-28T10:27:38.4641477Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4642309Z WARNING: The option setting 'android.nonFinalResIds=false' is deprecated.
+2026-11-28T10:27:38.4643022Z The current default is 'true'.
+2026-11-28T10:27:38.4643619Z It will be removed in version 10.0 of the Android Gradle plugin.
+2026-11-28T10:27:38.4645444Z WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+2026-11-28T10:27:38.4647508Z To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+2026-11-28T10:27:38.4649867Z WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+2026-11-28T10:27:38.4652147Z To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+2026-11-28T10:27:38.4654368Z WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+2026-11-28T10:27:38.4678129Z To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+2026-11-28T10:27:38.4683166Z WARNING: The property android.dependency.excludeLibraryComponentsFromConstraints improves project import performance for very large projects. It should be enabled to improve performance.
+2026-11-28T10:27:38.4687733Z To suppress this warning, add android.generateSyncIssueWhenLibraryConstraintsAreEnabled=false to gradle.properties
+2026-11-28T10:27:38.9533595Z 
+2026-11-28T10:27:38.9535219Z > Task :app:preBuild UP-TO-DATE
+2026-11-28T10:27:38.9536299Z > Task :app:preDebugBuild UP-TO-DATE
+2026-11-28T10:27:38.9537417Z > Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+2026-11-28T10:27:39.0491824Z > Task :app:checkDebugAarMetadata UP-TO-DATE
+2026-11-28T10:27:39.0508873Z > Task :app:generateDebugResValues UP-TO-DATE
+2026-11-28T10:27:39.0510439Z > Task :app:mapDebugSourceSetPaths UP-TO-DATE
+2026-11-28T10:27:39.0511867Z > Task :app:processDebugNavigationResources UP-TO-DATE
+2026-11-28T10:27:39.0513212Z > Task :app:compileDebugNavigationResources UP-TO-DATE
+2026-11-28T10:27:39.0514302Z > Task :app:generateDebugResources UP-TO-DATE
+2026-11-28T10:27:39.0542372Z > Task :app:mergeDebugResources UP-TO-DATE
+2026-11-28T10:27:39.0544403Z > Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+2026-11-28T10:27:39.0545722Z > Task :app:extractDeepLinksDebug UP-TO-DATE
+2026-11-28T10:27:39.0546608Z > Task :app:processDebugMainManifest UP-TO-DATE
+2026-11-28T10:27:39.0547482Z > Task :app:processDebugManifest UP-TO-DATE
+2026-11-28T10:27:39.0548425Z > Task :app:processDebugManifestForPackage UP-TO-DATE
+2026-11-28T10:27:39.1491527Z > Task :app:processDebugResources UP-TO-DATE
+2026-11-28T10:27:39.1497666Z > Task :app:compileDebugKotlin UP-TO-DATE
+2026-11-28T10:27:39.1498440Z > Task :app:generateDebugAssets UP-TO-DATE
+2026-11-28T10:27:39.2488461Z > Task :app:javaPreCompileDebug
+2026-11-28T10:27:39.2506356Z > Task :app:mergeDebugAssets
+2026-11-28T10:27:46.0489165Z 
+2026-11-28T10:27:46.0490212Z > Task :app:compileDebugJavaWithJavac
+2026-11-28T10:27:46.0491398Z Note: Some input files use or override a deprecated API.
+2026-11-28T10:27:46.0506086Z Note: Recompile with -Xlint:deprecation for details.
+2026-11-28T10:27:50.5495915Z 
+2026-11-28T10:27:50.5516355Z > Task :app:compressDebugAssets
+2026-11-28T10:27:50.5546675Z > Task :app:desugarDebugFileDependencies
+2026-11-28T10:27:56.7517755Z > Task :app:dexBuilderDebug
+2026-11-28T10:28:26.7536037Z > Task :app:mergeDebugGlobalSynthetics
+2026-11-28T10:29:11.0493692Z > Task :app:processDebugJavaRes
+2026-11-28T10:29:12.2506089Z > Task :app:mergeDebugJniLibFolders
+2026-11-28T10:29:12.2545639Z > Task :app:checkDebugDuplicateClasses
+2026-11-28T10:29:12.4495871Z > Task :app:mergeDebugNativeLibs
+2026-11-28T10:29:13.1496092Z > Task :app:mergeLibDexDebug
+2026-11-28T10:29:13.2535805Z > Task :app:mergeProjectDexDebug
+2026-11-28T10:29:13.2565471Z > Task :app:validateSigningDebug FAILED
+2026-11-28T10:29:13.2625230Z 
+2026-11-28T10:29:13.2655708Z > Task :app:stripDebugDebugSymbols
+2026-11-28T10:29:13.2704029Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so. Run with --info option to learn more.
+2026-11-28T10:29:13.4495468Z 
+2026-11-28T10:29:13.4515987Z > Task :app:mergeDebugJavaResource
+2026-11-28T10:29:20.5511222Z 
+2026-11-28T10:29:20.5516382Z > Task :app:mergeExtDexDebug
+2026-11-28T10:29:20.5540684Z gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1795861658008.json
+2026-11-28T10:29:20.5541855Z 
+2026-11-28T10:29:20.5542934Z [Incubating] Problems report is available at: file:///home/runner/work/kBoard/kBoard/build/reports/problems/problems-report.html
+2026-11-28T10:29:20.5544221Z 
+2026-11-28T10:29:20.5545147Z Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+2026-11-28T10:29:20.5546082Z 
+2026-11-28T10:29:20.5547032Z You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+2026-11-28T10:29:20.5548251Z 
+2026-11-28T10:29:20.5549362Z For more on this, please refer to https://docs.gradle.org/9.3.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+2026-11-28T10:29:20.5551558Z 31 actionable tasks: 17 executed, 14 up-to-date
+2026-11-28T10:29:20.5576235Z FAILURE: Build failed with an exception.
+2026-11-28T10:29:20.5576774Z 
+2026-11-28T10:29:20.5577513Z * What went wrong:
+2026-11-28T10:29:20.5578176Z Execution failed for task ':app:validateSigningDebug'.
+2026-11-28T10:29:20.5579375Z > Keystore file '/home/runner/work/kBoard/kBoard/debug.keystore' not found for signing config 'debugConfig'.
+2026-11-28T10:29:20.5580329Z 
+2026-11-28T10:29:20.5581171Z * Try:
+2026-11-28T10:29:20.5581667Z > Run with --stacktrace option to get the stack trace.
+2026-11-28T10:29:20.5582370Z > Run with --info or --debug option to get more log output.
+2026-11-28T10:29:20.5583624Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-11-28T10:29:20.5587919Z > Get more help at https://help.gradle.org.
+2026-11-28T10:29:20.5588561Z 
+2026-11-28T10:29:20.5590790Z BUILD FAILED in 1m 43s
+2026-11-28T10:29:20.6641746Z ##[error]Process completed with exit code 1.

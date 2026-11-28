@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rkr.simplekeyboard.inputmethod.latin.InputView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    style="?attr/inputViewStyle">
+
+    <LinearLayout
+        android:id="@+id/ime_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:fitsSystemWindows="true"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/toolbar_slot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <FrameLayout
+            android:id="@+id/ime_body_frame"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:id="@+id/keyboard_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="bottom"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/left_gutter_slot"
+                    android:layout_width="56dp"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+
+                <rkr.simplekeyboard.inputmethod.keyboard.MainKeyboardView
+                    android:id="@+id/keyboard_view"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:layoutDirection="ltr"
+                    android:orientation="vertical" />
+
+                <FrameLayout
+                    android:id="@+id/right_gutter_slot"
+                    android:layout_width="56dp"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/panel_slot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</rkr.simplekeyboard.inputmethod.latin.InputView>

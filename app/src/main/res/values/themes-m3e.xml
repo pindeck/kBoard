@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <style name="KeyboardTheme.M3E">
+        <item name="inputViewStyle">@style/InputView</item>
+        <item name="keyboardStyle">@style/Keyboard.M3E</item>
+        <item name="keyboardViewStyle">@style/KeyboardView.M3E</item>
+        <item name="mainKeyboardViewStyle">@style/MainKeyboardView.M3E</item>
+        <item name="moreKeysKeyboardStyle">@style/MoreKeysKeyboard.M3E</item>
+        <item name="moreKeysKeyboardViewStyle">@style/MoreKeysKeyboardView.M3E</item>
+        <item name="functionalTextColor">@color/key_functional_text_color_m3e</item>
+        <item name="popupPanelBackgroundColor">@color/background_secondary_m3e</item>
+        <item name="keyPressedBackgroundColor">@color/key_background_pressed_m3e</item>
+        <item name="keyNormalBackgroundColor">@color/key_background_normal_m3e</item>
+        <item name="functionalKeyNormalBackgroundColor">@color/key_functional_normal_m3e</item>
+        <item name="functionalKeyPressedBackgroundColor">@color/key_functional_pressed_m3e</item>
+        <item name="actionKeyNormalBackgroundColor">@color/key_action_normal_m3e</item>
+        <item name="actionKeyPressedBackgroundColor">@color/key_action_pressed_m3e</item>
+        <item name="actionKeyIconColor">@color/key_action_icon_color_m3e</item>
+        <item name="stickyOnBackgroundColor">@color/key_sticky_on_m3e</item>
+        <item name="spacebarNormalBackgroundColor">@color/key_spacebar_normal_m3e</item>
+        <item name="spacebarPressedBackgroundColor">@color/key_spacebar_pressed_m3e</item>
+        <item name="keyElevationShadowColor">@color/key_elevation_shadow_m3e</item>
+    </style>
+
+    <style name="Keyboard.M3E" parent="Keyboard">
+        <item name="horizontalGap">1.3%p</item>
+        <item name="verticalGap">2.2%p</item>
+        <item name="keyboardTopPadding">2.0%p</item>
+        <item name="keyboardBottomPadding">2.2%p</item>
+        <item name="keyboardLeftPadding">1.1%p</item>
+        <item name="keyboardRightPadding">1.1%p</item>
+    </style>
+
+    <style name="KeyboardView.M3E" parent="KeyboardView">
+        <item name="android:background">@color/background_m3e</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_m3e</item>
+        <item name="functionalKeyBackground">@drawable/btn_keyboard_functional_m3e</item>
+        <item name="actionKeyBackground">@drawable/btn_keyboard_action_m3e</item>
+        <item name="spacebarBackground">@drawable/btn_keyboard_spacebar_m3e</item>
+        <item name="keyTextColor">@color/key_text_color_m3e</item>
+        <item name="keyTextInactivatedColor">@color/key_text_inactive_color_m3e</item>
+        <item name="keyHintLetterColor">@color/key_hint_letter_color_m3e</item>
+        <item name="keyHintLabelColor">@color/key_text_inactive_color_m3e</item>
+        <item name="keyShiftedLetterHintInactivatedColor">@color/key_text_inactive_color_m3e</item>
+        <item name="keyShiftedLetterHintActivatedColor">@color/key_text_color_m3e</item>
+        <item name="keyPreviewTextColor">@color/key_text_color_m3e</item>
+        <item name="languageOnSpacebarTextColor">@color/key_text_inactive_color_m3e</item>
+    </style>
+
+    <style name="MainKeyboardView.M3E" parent="KeyboardView.M3E">
+        <item name="keyPreviewBackground">@drawable/keyboard_key_feedback_background_m3e</item>
+        <item name="keyPreviewHeight">@dimen/config_key_preview_height_lxx</item>
+        <item name="keyPreviewWidth">@dimen/config_key_preview_width_lxx</item>
+        <item name="keyPreviewOffset">@dimen/config_key_preview_offset_lxx</item>
+        <item name="keyPreviewDismissAnimator">@anim/key_preview_dismiss_lxx</item>
+    </style>
+
+    <style name="MoreKeysKeyboard.M3E" parent="Keyboard.M3E">
+        <item name="keyboardTopPadding">0%p</item>
+        <item name="keyboardBottomPadding">0%p</item>
+        <item name="horizontalGap">0%p</item>
+    </style>
+
+    <style name="MoreKeysKeyboardView.M3E" parent="KeyboardView.M3E">
+        <item name="android:background">@drawable/keyboard_popup_panel_background_m3e</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_popup</item>
+        <item name="keyTypeface">normal</item>
+        <item name="verticalCorrection">@dimen/config_more_keys_keyboard_vertical_correction</item>
+    </style>
+</resources>

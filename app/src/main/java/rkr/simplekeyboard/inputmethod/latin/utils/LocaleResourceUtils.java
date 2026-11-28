@@ -68,22 +68,33 @@ public final class LocaleResourceUtils {
     private static void initLocked(final Context context) {
         final Resources res = context.getResources();
         sResources = res;
+        final String packageName = res.getResourcePackageName(R.array.locale_exception_keys);
 
         final String[] exceptionalLocaleInRootLocale = res.getStringArray(
                 R.array.locale_displayed_in_root_locale);
         for (int i = 0; i < exceptionalLocaleInRootLocale.length; i++) {
             final String localeString = exceptionalLocaleInRootLocale[i];
             final String resourceName = LOCALE_NAME_RESOURCE_IN_ROOT_LOCALE_PREFIX + localeString;
-            final int resId = res.getIdentifier(resourceName, null, RESOURCE_PACKAGE_NAME);
-            sExceptionalLocaleDisplayedInRootLocale.put(localeString, resId);
+            int resId = res.getIdentifier(resourceName, null, packageName);
+            if (resId == 0) {
+                resId = res.getIdentifier(resourceName, null, RESOURCE_PACKAGE_NAME);
+            }
+            if (resId != 0) {
+                sExceptionalLocaleDisplayedInRootLocale.put(localeString, resId);
+            }
         }
 
         final String[] exceptionalLocales = res.getStringArray(R.array.locale_exception_keys);
         for (int i = 0; i < exceptionalLocales.length; i++) {
             final String localeString = exceptionalLocales[i];
             final String resourceName = LOCALE_NAME_RESOURCE_PREFIX + localeString;
-            final int resId = res.getIdentifier(resourceName, null, RESOURCE_PACKAGE_NAME);
-            sExceptionalLocaleToNameIdsMap.put(localeString, resId);
+            int resId = res.getIdentifier(resourceName, null, packageName);
+            if (resId == 0) {
+                resId = res.getIdentifier(resourceName, null, RESOURCE_PACKAGE_NAME);
+            }
+            if (resId != 0) {
+                sExceptionalLocaleToNameIdsMap.put(localeString, resId);
+            }
         }
     }
 
@@ -164,7 +175,7 @@ public final class LocaleResourceUtils {
             exceptionalNameResId = null;
         }
 
-        if (exceptionalNameResId != null) {
+        if (exceptionalNameResId != null && exceptionalNameResId != 0) {
             return sResources.getString(exceptionalNameResId);
         } else {
             return LocaleUtils.constructLocaleFromString(localeString)

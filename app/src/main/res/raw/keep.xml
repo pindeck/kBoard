@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/locale_name_*,@string/locale_name_in_root_locale_*,@string/label_pause_key,@string/label_wait_key,@string/subtype_*,@xml/*" />

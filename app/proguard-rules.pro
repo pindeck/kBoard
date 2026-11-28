@@ -14,4 +14,7 @@
 -keep class rkr.simplekeyboard.inputmethod.latin.InputView {
     public <init>(android.content.Context, android.util.AttributeSet);
 }
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
 -keepattributes *Annotation*

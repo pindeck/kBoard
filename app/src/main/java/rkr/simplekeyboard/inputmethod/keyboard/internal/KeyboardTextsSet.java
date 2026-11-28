@@ -132,7 +132,9 @@ public final class KeyboardTextsSet {
             sb.append(getText(name));
         } else { // PREFIX_RESOURCE
             final int resId = mResources.getIdentifier(name, "string", mResourcePackageName);
-            sb.append(mResources.getString(resId));
+            if (resId != 0) {
+                sb.append(mResources.getString(resId));
+            }
         }
         return end - 1;
     }

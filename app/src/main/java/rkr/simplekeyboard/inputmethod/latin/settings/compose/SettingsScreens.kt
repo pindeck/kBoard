@@ -120,6 +120,7 @@ private val PINNABLE_TOOLBAR_OPTIONS = listOf(
     PinnedToolOption(Settings.TOOL_TEXT_EDIT, R.string.toolbar_text_edit),
     PinnedToolOption(Settings.TOOL_ONE_HANDED, R.string.toolbar_one_handed),
     PinnedToolOption(Settings.TOOL_NUMBER_ROW, R.string.toolbar_number_row),
+    PinnedToolOption(Settings.TOOL_LANGUAGE, R.string.toolbar_language),
     PinnedToolOption(Settings.TOOL_SETTINGS, R.string.toolbar_settings)
 )
 
@@ -472,18 +473,35 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                             Column {
                                 ExpressiveDivider()
                                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PushPin,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = stringResource(R.string.pinned_toolbar_tools_title),
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PushPin,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = stringResource(R.string.pinned_toolbar_tools_title),
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = "${state.pinnedToolbarTools.size}/${Settings.MAX_PINNED_TOOLBAR_TOOLS}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -497,10 +515,12 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        val maxReached = state.pinnedToolbarTools.size >= Settings.MAX_PINNED_TOOLBAR_TOOLS
                                         PINNABLE_TOOLBAR_OPTIONS.forEach { option ->
                                             val isPinned = state.pinnedToolbarTools.contains(option.id)
                                             FilterChip(
                                                 selected = isPinned,
+                                                enabled = isPinned || !maxReached,
                                                 onClick = { viewModel.togglePinnedToolbarTool(option.id) },
                                                 label = { Text(stringResource(option.labelRes)) },
                                                 leadingIcon = if (isPinned) {
@@ -597,6 +617,15 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                             enabled = state.wordSuggestions,
                             testTag = "switch_auto_space_suggestion"
                         ) { viewModel.setBooleanPref(Settings.PREF_AUTO_SPACE_SUGGESTION, it) }
+                        ExpressiveDivider()
+                        ExpressiveSwitchRow(
+                            icon = Icons.Rounded.Language,
+                            title = stringResource(R.string.multilingual_typing_title),
+                            subtitle = stringResource(R.string.multilingual_typing_summary),
+                            checked = state.multilingualTyping,
+                            enabled = state.wordSuggestions,
+                            testTag = "switch_multilingual_typing"
+                        ) { viewModel.setBooleanPref(Settings.PREF_MULTILINGUAL_TYPING, it) }
                     }
                 }
 
@@ -664,7 +693,7 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                             testTag = "action_import_language_dict"
                         ) {
                             importTargetLocale = state.activeDictLocale
-                            languageDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                            languageDictLauncher.launch(arrayOf("*/*"))
                         }
                         AnimatedVisibility(visible = state.importedDictWordCount > 0) {
                             Column {
@@ -892,7 +921,7 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                     FilledTonalButton(
                         onClick = {
                             importTargetLocale = currentTarget.locale
-                            languageDictLauncher.launch(arrayOf("text/*", "application/json", "*/*"))
+                            languageDictLauncher.launch(arrayOf("*/*"))
                         },
                         modifier = Modifier
                             .weight(1f)

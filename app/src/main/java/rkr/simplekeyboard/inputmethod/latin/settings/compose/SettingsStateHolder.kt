@@ -57,6 +57,7 @@ data class SettingsUiState(
     val pinnedToolbarTools: Set<String> = setOf(
         Settings.TOOL_EMOJI,
         Settings.TOOL_CLIPBOARD,
+        Settings.TOOL_TEXT_EDIT,
         Settings.TOOL_SETTINGS
     ),
     val clipboardHistoryEnabled: Boolean = true,
@@ -70,6 +71,7 @@ data class SettingsUiState(
     val wordSuggestions: Boolean = true,
     val emojiSuggestions: Boolean = true,
     val autoSpaceSuggestion: Boolean = true,
+    val multilingualTyping: Boolean = true,
     val activeDictLocale: String = "en_US",
     val activeDictDisplayName: String = "English (US)",
     val importedDictWordCount: Int = 0,
@@ -231,6 +233,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             wordSuggestions = Settings.readWordSuggestionsEnabled(prefs),
             emojiSuggestions = Settings.readEmojiSuggestionsEnabled(prefs),
             autoSpaceSuggestion = Settings.readAutoSpaceSuggestion(prefs),
+            multilingualTyping = Settings.readMultilingualTypingEnabled(prefs),
             activeDictLocale = activeDictLocale,
             activeDictDisplayName = activeDictDisplay,
             importedDictWordCount = dictStats.importedWordCount,
@@ -417,7 +420,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val current = Settings.readPinnedToolbarTools(prefs).toMutableSet()
         if (current.contains(toolId)) {
             current.remove(toolId)
-        } else {
+        } else if (current.size < Settings.MAX_PINNED_TOOLBAR_TOOLS) {
             current.add(toolId)
         }
         Settings.writePinnedToolbarTools(prefs, current)

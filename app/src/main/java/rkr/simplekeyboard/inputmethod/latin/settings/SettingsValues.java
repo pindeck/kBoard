@@ -61,6 +61,7 @@ public class SettingsValues {
     public final boolean mEmojiSuggestionsEnabled;
     public final boolean mAutoSpaceSuggestion;
     public final boolean mGlideTypingEnabled;
+    public final boolean mMultilingualTypingEnabled;
     public final Set<String> mPinnedToolbarTools;
 
     // From the input box
@@ -114,6 +115,7 @@ public class SettingsValues {
         mEmojiSuggestionsEnabled = Settings.readEmojiSuggestionsEnabled(prefs);
         mAutoSpaceSuggestion = Settings.readAutoSpaceSuggestion(prefs);
         mGlideTypingEnabled = Settings.readGlideTypingEnabled(prefs);
+        mMultilingualTypingEnabled = Settings.readMultilingualTypingEnabled(prefs);
         mPinnedToolbarTools = Settings.readPinnedToolbarTools(prefs);
     }
 

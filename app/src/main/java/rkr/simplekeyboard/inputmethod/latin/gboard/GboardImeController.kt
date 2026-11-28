@@ -216,6 +216,18 @@ class GboardImeController(
                 latinIme.reloadKeyboardForSettingsChange()
             }
 
+            override fun onSwitchLanguage() {
+                latinIme.performHapticClick()
+                val switched = rkr.simplekeyboard.inputmethod.latin.RichInputMethodManager
+                    .getInstance()
+                    .hasMultipleEnabledSubtypes()
+                if (switched) {
+                    latinIme.switchToNextSubtype()
+                } else {
+                    latinIme.launchSettings()
+                }
+            }
+
             override fun onOpenSettings() {
                 latinIme.performHapticClick()
                 latinIme.launchSettings()
@@ -242,8 +254,10 @@ class GboardImeController(
             override fun onTogglePinTool(toolId: String) {
                 latinIme.performHapticClick()
                 val updated = Settings.readPinnedToolbarTools(prefs).toMutableSet()
-                if (!updated.add(toolId)) {
+                if (updated.contains(toolId)) {
                     updated.remove(toolId)
+                } else if (updated.size < Settings.MAX_PINNED_TOOLBAR_TOOLS) {
+                    updated.add(toolId)
                 }
                 Settings.writePinnedToolbarTools(prefs, updated)
                 refreshToolbarAndActivePanel()
@@ -402,7 +416,10 @@ class GboardImeController(
         val numberRow = settings?.mShowNumberRow ?: Settings.readShowNumberRow(prefs)
         val pinnedTools = Settings.readPinnedToolbarTools(prefs)
         val quickPaste = clipboardManager.getQuickPasteItem()
-        toolbarView.updateState(activeMode, oneHanded, numberRow, quickPaste, pinnedTools)
+        val langCode = WordDictionaryEngine.normalizeLang(
+            latinIme.currentLayoutLocale?.language ?: "en"
+        ).uppercase()
+        toolbarView.updateState(activeMode, oneHanded, numberRow, quickPaste, pinnedTools, langCode)
         if (activeMode == ImePanelMode.CLIPBOARD) {
             clipboardPanelRef?.refreshItems()
         }

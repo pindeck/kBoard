@@ -35,7 +35,10 @@ import android.os.Debug;
 import android.os.IBinder;
 import android.os.Message;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.SuggestionSpan;
 import android.util.Log;
 import android.util.PrintWriterPrinter;
 import android.util.Printer;
@@ -288,20 +291,22 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     private void loadSettings() {
         mLocale = mRichImm.getCurrentSubtype().getLocaleObject();
-        if (mWordDictionary != null) {
-            final List<Locale> secondaryLocales = new ArrayList<>();
-            for (final Subtype subtype : mRichImm.getEnabledSubtypes(false)) {
-                final Locale loc = subtype.getLocaleObject();
-                if (loc != null && !loc.equals(mLocale)) {
-                    secondaryLocales.add(loc);
-                }
-            }
-            mWordDictionary.ensureLoaded(mLocale, secondaryLocales);
-        }
         final EditorInfo editorInfo = getCurrentInputEditorInfo();
         final InputAttributes inputAttributes = new InputAttributes(editorInfo, isFullscreenMode());
         mSettings.loadSettings(inputAttributes);
         final SettingsValues currentSettingsValues = mSettings.getCurrent();
+        if (mWordDictionary != null) {
+            final List<Locale> secondaryLocales = new ArrayList<>();
+            if (currentSettingsValues != null && currentSettingsValues.mMultilingualTypingEnabled) {
+                for (final Subtype subtype : mRichImm.getEnabledSubtypes(false)) {
+                    final Locale loc = subtype.getLocaleObject();
+                    if (loc != null && !loc.equals(mLocale)) {
+                        secondaryLocales.add(loc);
+                    }
+                }
+            }
+            mWordDictionary.ensureLoaded(mLocale, secondaryLocales);
+        }
         AudioAndHapticFeedbackManager.getInstance().onSettingsChanged(currentSettingsValues);
     }
 
@@ -552,7 +557,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             mWordDictionary.trimMemory(level);
         }
         EmojiDictionaryManager.INSTANCE.trimMemory();
-        EmojiRepository.INSTANCE.invalidateIndex();
+        EmojiRepository.INSTANCE.trimMemory();
         ClipboardHistoryManager.Companion.getInstance(this).trimMemory();
     }
 
@@ -806,11 +811,16 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         }
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (currentSettings != null && currentSettings.isWordSeparator(codePoint)
-                && mWordDictionary != null) {
+                && !isKeyRepeat && mWordDictionary != null
+                && !mInputLogic.mConnection.hasSelection()) {
             final String completedWord = extractComposingWord(
                     mInputLogic.mConnection.getCachedTextBeforeCursor());
             if (completedWord.length() >= 2) {
-                mWordDictionary.learnWord(completedWord);
+                if (mWordDictionary.isKnownWord(completedWord)) {
+                    mWordDictionary.learnWord(completedWord);
+                } else if (shouldApplyMisspelledUnderline(currentSettings, completedWord)) {
+                    applyMisspelledSuggestionSpan(completedWord);
+                }
             }
         }
         if (codePoint != Constants.CODE_SHIFT && codePoint != Constants.CODE_SYMBOL_SHIFT) {
@@ -818,6 +828,69 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         }
         final Event event = createSoftwareKeypressEvent(getCodePointForKeyboard(codePoint), isKeyRepeat);
         onEvent(event);
+    }
+
+    private boolean shouldApplyMisspelledUnderline(final SettingsValues sv, final String word) {
+        if (!sv.mWordSuggestionsEnabled || word.length() < 2) {
+            return false;
+        }
+        final Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        if (keyboard == null || !keyboard.mId.isAlphabetKeyboard() || keyboard.mId.passwordInput()) {
+            return false;
+        }
+        final EditorInfo ei = getCurrentInputEditorInfo();
+        if (ei != null) {
+            final int inputType = ei.inputType;
+            if ((inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+                    || InputTypeUtils.isPasswordInputType(inputType)
+                    || InputTypeUtils.isVisiblePasswordInputType(inputType)) {
+                return false;
+            }
+            final int variation = inputType & InputType.TYPE_MASK_VARIATION;
+            if (variation == InputType.TYPE_TEXT_VARIATION_URI
+                    || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS) {
+                return false;
+            }
+        }
+        boolean hasLetter = false;
+        boolean hasLower = false;
+        boolean hasUpper = false;
+        for (int i = 0; i < word.length(); i++) {
+            final char ch = word.charAt(i);
+            if (Character.isLetter(ch)) {
+                hasLetter = true;
+                if (Character.isUpperCase(ch)) hasUpper = true;
+                else hasLower = true;
+            } else if (ch != '\'' && ch != '-') {
+                return false;
+            }
+        }
+        if (!hasLetter) return false;
+        // Skip ALL-CAPS acronyms such as NASA or HTTP
+        return !(hasUpper && !hasLower);
+    }
+
+    private void applyMisspelledSuggestionSpan(final String completedWord) {
+        if (!mInputLogic.mConnection.hasCursorPosition()) {
+            return;
+        }
+        final List<String> corrections = mWordDictionary.getCorrectionSuggestions(completedWord, 4);
+        final int flags = SuggestionSpan.FLAG_MISSPELLED
+                | (corrections.isEmpty() ? 0 : SuggestionSpan.FLAG_EASY_CORRECT);
+        final SpannableString spanned = new SpannableString(completedWord);
+        spanned.setSpan(
+                new SuggestionSpan(this, mLocale, corrections.toArray(new String[0]), flags, null),
+                0,
+                completedWord.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+        mInputLogic.mConnection.beginBatchEdit();
+        if (mInputLogic.mConnection.isConnected()) {
+            mInputLogic.mConnection.deleteTextBeforeCursor(completedWord.length());
+            mInputLogic.mConnection.commitText(spanned, 1);
+        }
+        mInputLogic.mConnection.endBatchEdit();
     }
 
     // This method is public for testability of LatinIME, but also in the future it should

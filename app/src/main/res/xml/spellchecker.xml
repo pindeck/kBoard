@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<spell-checker xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/english_ime_name">
+    <subtype
+        android:label="@string/locale_name_en_US"
+        android:subtypeLocale="en" />
+    <subtype
+        android:label="@string/locale_name_en_GB"
+        android:subtypeLocale="en_GB" />
+    <subtype
+        android:label="@string/locale_name_es_US"
+        android:subtypeLocale="es" />
+    <subtype
+        android:label="@string/english_ime_name"
+        android:subtypeLocale="id" />
+    <subtype
+        android:label="@string/english_ime_name"
+        android:subtypeLocale="fr" />
+    <subtype
+        android:label="@string/english_ime_name"
+        android:subtypeLocale="de" />
+    <subtype
+        android:label="@string/english_ime_name"
+        android:subtypeLocale="pt" />
+    <subtype
+        android:label="@string/english_ime_name"
+        android:subtypeLocale="it" />
+</spell-checker>

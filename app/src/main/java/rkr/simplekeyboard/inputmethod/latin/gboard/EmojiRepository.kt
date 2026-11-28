@@ -64,7 +64,8 @@ object EmojiRepository {
                 e("👿", "imp devil"), e("💀", "skull dead"), e("☠️", "skull"),
                 e("💩", "poop"), e("🤡", "clown"), e("👹", "ogre"),
                 e("👺", "goblin"), e("👻", "ghost"), e("👽", "alien"),
-                e("👾", "alien game"), e("🤖", "robot")
+                e("👾", "alien game"), e("🤖", "robot"), e("🙂‍↔️", "head shake no"),
+                e("🙂‍↕️", "head nod yes"), e("🫩", "bags under eyes tired exhausted")
             )
         ),
         EmojiCategory(
@@ -184,7 +185,7 @@ object EmojiRepository {
                 e("☀️", "sun"), e("🌤️", "partly sunny"), e("⛅", "cloudy"),
                 e("🌙", "moon"), e("🌈", "rainbow"), e("☁️", "cloud"),
                 e("🌧️", "rain"), e("⛈️", "thunderstorm"), e("❄️", "snow cold"),
-                e("🌊", "ocean wave")
+                e("🌊", "ocean wave"), e("🐦‍🔥", "phoenix fire bird"), e("🪾", "leafless tree winter")
             )
         ),
         EmojiCategory(
@@ -220,7 +221,8 @@ object EmojiRepository {
                 e("☕", "coffee drink"), e("🫖", "teapot"), e("🍵", "tea"),
                 e("🧃", "juice"), e("🥤", "soda cup"), e("🧋", "boba tea"),
                 e("🍺", "beer drink"), e("🍻", "beers cheers"), e("🍷", "wine"),
-                e("🥂", "cheers"), e("🍸", "cocktail")
+                e("🥂", "cheers"), e("🍸", "cocktail"), e("🍋‍🟩", "lime citrus fruit"),
+                e("🍄‍🟫", "brown mushroom"), e("🫜", "root vegetable turnip")
             )
         ),
         EmojiCategory(
@@ -305,7 +307,9 @@ object EmojiRepository {
                 e("💰", "money bag"), e("💵", "dollar money"), e("💳", "card"),
                 e("🧾", "receipt"), e("📦", "package box"), e("✉️", "mail email"),
                 e("📩", "inbox"), e("📤", "outbox"), e("🗑️", "trash delete"),
-                e("🔔", "bell notification"), e("🔕", "mute"), e("🔒", "security")
+                e("🔔", "bell notification"), e("🔕", "mute"), e("🔒", "security"),
+                e("⛓️‍💥", "broken chain freedom"), e("🫆", "fingerprint"), e("🪉", "harp music"),
+                e("🪏", "shovel dig"), e("🫟", "splatter paint")
             )
         ),
         EmojiCategory(
@@ -368,7 +372,7 @@ object EmojiRepository {
                 e("🇧🇷", "brazil flag"), e("🇦🇷", "argentina flag"),
                 e("🇲🇽", "mexico flag"), e("🇨🇴", "colombia flag"),
                 e("🇨🇱", "chile flag"), e("🇵🇪", "peru flag"),
-                e("🇳🇿", "new zealand flag"), e("🇳🇵", "nepal flag")
+                e("🇳🇿", "new zealand flag"), e("🇳🇵", "nepal flag"), e("🇨🇶", "sark flag")
             )
         ),
         EmojiCategory(
@@ -399,13 +403,26 @@ object EmojiRepository {
     @Volatile
     private var keywordIndex: HashMap<String, List<String>>? = null
 
+    @Volatile
+    private var fontCategoriesCache: List<EmojiCategory>? = null
+
     fun invalidateIndex() {
         keywordIndex = null
+        fontCategoriesCache = null
+    }
+
+    fun trimMemory() {
+        invalidateIndex()
     }
 
     fun getCategories(context: Context): List<EmojiCategory> {
+        val baseResolved = fontCategoriesCache ?: synchronized(this) {
+            fontCategoriesCache ?: FontEmojiScanner.buildFontAwareCategories(categories).also {
+                fontCategoriesCache = it
+            }
+        }
         val custom = EmojiDictionaryManager.getCustomEmojis(context)
-        if (custom.isEmpty()) return categories
+        if (custom.isEmpty()) return baseResolved
         return listOf(
             EmojiCategory(
                 id = "custom",
@@ -413,7 +430,7 @@ object EmojiRepository {
                 label = "Imported",
                 items = custom
             )
-        ) + categories
+        ) + baseResolved
     }
 
     fun getRecentEmojis(context: Context): List<EmojiEntry> {
@@ -476,8 +493,7 @@ object EmojiRepository {
                     }
                 }
             }
-            addEntries(EmojiDictionaryManager.getCustomEmojis(context))
-            for (cat in categories) {
+            for (cat in getCategories(context)) {
                 addEntries(cat.items)
             }
             @Suppress("UNCHECKED_CAST")

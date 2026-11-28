@@ -6,15 +6,22 @@ import android.content.Context
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 import kotlin.math.abs
 
 data class DictionaryStats(
@@ -43,8 +50,10 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         val key: String,
         val locale: Locale,
         val words: Array<String>,
+        val foldedWords: Array<String>,
         val freqs: IntArray,
-        val buckets: HashMap<Char, IntRange>
+        val buckets: HashMap<Char, IntRange>,
+        val foldedExactIndex: HashMap<String, Int>
     )
 
     @Volatile
@@ -196,17 +205,32 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         entries.sortBy { it.key }
 
         val words = Array(entries.size) { entries[it].key }
+        val foldedWords = Array(entries.size) { idx ->
+            val w = words[idx]
+            val f = foldAccents(w)
+            if (f == w) w else f
+        }
         val freqs = IntArray(entries.size) { entries[it].value }
         val buckets = HashMap<Char, IntRange>(48)
+        val foldedExactIndex = HashMap<String, Int>(256)
         var i = 0
         while (i < words.size) {
             val c = words[i][0]
             val start = i
-            while (i < words.size && words[i][0] == c) i++
+            while (i < words.size && words[i][0] == c) {
+                val fw = foldedWords[i]
+                if (fw !== words[i]) {
+                    val prevIdx = foldedExactIndex[fw]
+                    if (prevIdx == null || freqs[i] > freqs[prevIdx]) {
+                        foldedExactIndex[fw] = i
+                    }
+                }
+                i++
+            }
             buckets[c] = start until i
         }
 
-        activeDict = LoadedDict(key, primaryLocale, words, freqs, buckets)
+        activeDict = LoadedDict(key, primaryLocale, words, foldedWords, freqs, buckets, foldedExactIndex)
     }
 
     fun getStats(localeTag: String): DictionaryStats {
@@ -297,27 +321,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
 
         val cap = maxWordsInRam
         appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            BufferedReader(InputStreamReader(stream, Charsets.UTF_8), 16384).use { reader ->
-                reader.mark(4096)
-                var firstChar = -1
-                var c = reader.read()
-                var scanned = 0
-                while (c != -1 && scanned < 2048) {
-                    if (!c.toChar().isWhitespace()) {
-                        firstChar = c
-                        break
-                    }
-                    scanned++
-                    c = reader.read()
-                }
-                reader.reset()
-
-                if (firstChar == '{'.code || firstChar == '['.code) {
-                    parseJsonDictionary(reader, parsed, cap * 2)
-                } else {
-                    parseTextDictionary(reader, parsed, cap * 2)
-                }
-            }
+            parseDictionaryStream(stream, parsed, cap * 2)
         } ?: return 0
 
         if (parsed.isEmpty()) return 0
@@ -344,6 +348,283 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             )
         }
         return sortedByFreq.size
+    }
+
+    private fun parseDictionaryStream(
+        rawStream: InputStream,
+        out: HashMap<String, Int>,
+        maxRead: Int,
+        depth: Int = 0
+    ) {
+        if (depth > 2 || out.size >= maxRead) return
+        val bis = BufferedInputStream(rawStream, 16384)
+        bis.mark(64)
+        val header = ByteArray(16)
+        val readCount = bis.read(header)
+        if (readCount <= 0) return
+        bis.reset()
+
+        val b0 = header[0].toInt() and 0xFF
+        val b1 = if (readCount > 1) header[1].toInt() and 0xFF else 0
+        val b2 = if (readCount > 2) header[2].toInt() and 0xFF else 0
+        val b3 = if (readCount > 3) header[3].toInt() and 0xFF else 0
+
+        // GZIP compressed .dict / .txt / .json
+        if (b0 == 0x1F && b1 == 0x8B) {
+            try {
+                GZIPInputStream(bis, 16384).use { gzis ->
+                    parseDictionaryStream(gzis, out, maxRead, depth + 1)
+                }
+            } catch (_: Exception) {
+            }
+            return
+        }
+
+        // ZIP archive containing .dict / .txt / .tsv / .json
+        if (b0 == 0x50 && b1 == 0x4B && (b2 == 0x03 || b2 == 0x05 || b2 == 0x07)) {
+            try {
+                ZipInputStream(bis).use { zis ->
+                    var entry = zis.nextEntry
+                    var processed = 0
+                    while (entry != null && processed < 8 && out.size < maxRead) {
+                        if (!entry.isDirectory) {
+                            val name = entry.name.lowercase(Locale.ROOT)
+                            val supported = name.endsWith(".dict") || name.endsWith(".txt")
+                                || name.endsWith(".tsv") || name.endsWith(".csv")
+                                || name.endsWith(".json") || !name.contains('.')
+                            if (supported) {
+                                parseDictionaryStream(zis, out, maxRead, depth + 1)
+                                processed++
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return
+        }
+
+        // AOSP compiled binary .dict magic (0x9BC13AFE)
+        if (readCount >= 4 && b0 == 0x9B && b1 == 0xC1 && b2 == 0x3A && b3 == 0xFE) {
+            parseAospBinaryDictionary(bis, out, maxRead)
+            return
+        }
+
+        // Plain text / combined AOSP text .dict / TSV / CSV / JSON
+        BufferedReader(InputStreamReader(bis, Charsets.UTF_8), 16384).use { reader ->
+            reader.mark(4096)
+            var firstChar = -1
+            var c = reader.read()
+            var scanned = 0
+            while (c != -1 && scanned < 2048) {
+                if (!c.toChar().isWhitespace()) {
+                    firstChar = c
+                    break
+                }
+                scanned++
+                c = reader.read()
+            }
+            reader.reset()
+
+            if (firstChar == '{'.code || firstChar == '['.code) {
+                parseJsonDictionary(reader, out, maxRead)
+            } else {
+                parseTextDictionary(reader, out, maxRead)
+            }
+        }
+    }
+
+    /**
+     * Bounded reader for AOSP LatinIME binary `.dict` (v2/v3/v4, magic 0x9BC13AFE).
+     * Traverses PtNodeArrays strictly within buffer bounds to extract words & frequencies
+     * without allocating heavy trie structures.
+     */
+    private fun parseAospBinaryDictionary(
+        stream: InputStream,
+        out: HashMap<String, Int>,
+        maxRead: Int
+    ) {
+        val baos = ByteArrayOutputStream(32768)
+        val tmp = ByteArray(16384)
+        var n = stream.read(tmp)
+        while (n > 0 && baos.size() < MAX_BINARY_DICT_BYTES) {
+            baos.write(tmp, 0, n)
+            n = stream.read(tmp)
+        }
+        val buf = baos.toByteArray()
+        if (buf.size < 16) return
+
+        val magic = readBeInt(buf, 0)
+        if (magic != AOSP_BINARY_MAGIC) return
+        val version = readBeUnsignedShort(buf, 4)
+        val rootOffset: Int = if (version >= 3) {
+            // v3/v4 header: magic(4) + version(2) + flags(2) + headerSize(4)
+            val hdrSize = readBeInt(buf, 8)
+            if (hdrSize in 12 until buf.size) hdrSize else 12
+        } else {
+            // v2 header: magic(4) + version(2) + flags(2) + attribute list ending at 0
+            var pos = 8
+            while (pos + 2 < buf.size) {
+                val b = buf[pos].toInt() and 0xFF
+                if (b == 0) {
+                    pos++
+                    break
+                }
+                pos++
+            }
+            pos.coerceAtMost(buf.size)
+        }
+
+        if (rootOffset >= buf.size) return
+        val wordBuf = CharArray(36)
+        traverseAospPtNodeArray(buf, rootOffset, version, wordBuf, 0, out, maxRead, depth = 0)
+    }
+
+    private fun traverseAospPtNodeArray(
+        buf: ByteArray,
+        offset: Int,
+        version: Int,
+        wordBuf: CharArray,
+        wordLen: Int,
+        out: HashMap<String, Int>,
+        maxRead: Int,
+        depth: Int
+    ) {
+        if (depth > 32 || offset <= 0 || offset >= buf.size || out.size >= maxRead) return
+        var pos = offset
+
+        val b0 = buf[pos++].toInt() and 0xFF
+        val count: Int = if ((b0 and 0x80) != 0) {
+            if (pos >= buf.size) return
+            ((b0 and 0x7F) shl 8) or (buf[pos++].toInt() and 0xFF)
+        } else {
+            b0
+        }
+        if (count <= 0 || count > 512) return
+
+        for (nodeIdx in 0 until count) {
+            if (pos >= buf.size || out.size >= maxRead) return
+            val flags = buf[pos++].toInt() and 0xFF
+
+            val childrenAddrType = flags and 0x03
+            val hasMultipleChars = (flags and 0x20) != 0
+            val isTerminal = (flags and 0x40) != 0 || (version == 2 && (flags and 0x40) != 0)
+            val isNotAWord = (flags and 0x10) != 0
+            val hasBigrams = (flags and 0x08) != 0
+            val hasShortcuts = (flags and 0x80) != 0
+
+            // Read children offset (1, 2, or 3 bytes, or 4 in some variants; negative bit 0x04 in moved nodes)
+            val childrenByteLen = when (childrenAddrType) {
+                1 -> 1
+                2 -> 2
+                3 -> 3
+                else -> 0
+            }
+            if (pos + childrenByteLen > buf.size) return
+            var childrenOffset = -1
+            if (childrenByteLen > 0) {
+                var rel = 0
+                for (k in 0 until childrenByteLen) {
+                    rel = (rel shl 8) or (buf[pos++].toInt() and 0xFF)
+                }
+                if (rel > 0) {
+                    childrenOffset = if (version >= 3) offset + rel else rel
+                }
+            }
+
+            // Read node characters
+            var newWordLen = wordLen
+            if (hasMultipleChars) {
+                var guard = 0
+                while (pos < buf.size && guard < 32) {
+                    val ch = readAospChar(buf, pos)
+                    pos += ch.second
+                    if (ch.first == 0x1F || ch.first == 0) break
+                    if (newWordLen < wordBuf.size) {
+                        wordBuf[newWordLen++] = ch.first.toChar()
+                    }
+                    guard++
+                }
+            } else if (pos < buf.size) {
+                val ch = readAospChar(buf, pos)
+                pos += ch.second
+                if (ch.first > 0x1F && newWordLen < wordBuf.size) {
+                    wordBuf[newWordLen++] = ch.first.toChar()
+                }
+            }
+
+            // Read terminal frequency
+            if (isTerminal) {
+                if (pos >= buf.size) return
+                val rawFreq = buf[pos++].toInt() and 0xFF
+                if (!isNotAWord && newWordLen in 1..32) {
+                    val word = String(wordBuf, 0, newWordLen)
+                    putWord(out, word, rawFreq.coerceAtLeast(10))
+                }
+            }
+
+            // Skip optional shortcut targets & bigram attributes inside node payload
+            if (hasShortcuts && pos + 2 <= buf.size) {
+                val scSize = readBeUnsignedShort(buf, pos)
+                if (scSize in 2..512 && pos + scSize <= buf.size) {
+                    pos += scSize
+                }
+            }
+            if (hasBigrams) {
+                var bgGuard = 0
+                while (pos < buf.size && bgGuard < 64) {
+                    val attrFlags = buf[pos++].toInt() and 0xFF
+                    val addrSize = when (attrFlags and 0x03) {
+                        1 -> 1
+                        2 -> 2
+                        3 -> 3
+                        else -> 0
+                    }
+                    pos += addrSize
+                    if ((attrFlags and 0x80) == 0) break
+                    bgGuard++
+                }
+            }
+
+            if (childrenOffset in (offset + 1) until buf.size && newWordLen <= 32) {
+                traverseAospPtNodeArray(
+                    buf = buf,
+                    offset = childrenOffset,
+                    version = version,
+                    wordBuf = wordBuf,
+                    wordLen = newWordLen,
+                    out = out,
+                    maxRead = maxRead,
+                    depth = depth + 1
+                )
+            }
+        }
+    }
+
+    private fun readAospChar(buf: ByteArray, pos: Int): Pair<Int, Int> {
+        if (pos >= buf.size) return 0 to 1
+        val b0 = buf[pos].toInt() and 0xFF
+        if (b0 < 0x80) return b0 to 1
+        if (pos + 2 >= buf.size) return 0 to (buf.size - pos)
+        val b1 = buf[pos + 1].toInt() and 0xFF
+        val b2 = buf[pos + 2].toInt() and 0xFF
+        val codePoint = ((b0 and 0x7F) shl 16) or (b1 shl 8) or b2
+        return (if (codePoint <= 0xFFFF) codePoint else '?'.code) to 3
+    }
+
+    private fun readBeInt(buf: ByteArray, pos: Int): Int {
+        if (pos + 4 > buf.size) return 0
+        return ((buf[pos].toInt() and 0xFF) shl 24) or
+            ((buf[pos + 1].toInt() and 0xFF) shl 16) or
+            ((buf[pos + 2].toInt() and 0xFF) shl 8) or
+            (buf[pos + 3].toInt() and 0xFF)
+    }
+
+    private fun readBeUnsignedShort(buf: ByteArray, pos: Int): Int {
+        if (pos + 2 > buf.size) return 0
+        return ((buf[pos].toInt() and 0xFF) shl 8) or (buf[pos + 1].toInt() and 0xFF)
     }
 
     private fun parseJsonDictionary(
@@ -396,12 +677,19 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             val trimmed = line.trim()
             if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith("//")) {
                 when {
-                    // AOSP combined dict header/entry: word=apple,f=200,...
+                    // AOSP combined text .dict header/metadata lines
+                    trimmed.startsWith("dictionary=") ||
+                        trimmed.startsWith("locale=") ||
+                        trimmed.startsWith("bigram=") ||
+                        trimmed.startsWith("shortcut=") -> Unit
+                    // AOSP combined .dict entry:  word=apple,f=200,flags=,originalFreq=200
                     trimmed.startsWith("word=") -> {
-                        val word = trimmed.substringAfter("word=").substringBefore(',')
-                        val freqStr = trimmed.substringAfter("f=", "").substringBefore(',')
-                        val freq = freqStr.toIntOrNull() ?: 100
-                        putWord(out, word, freq)
+                        if (!trimmed.contains("not_a_word=true")) {
+                            val word = trimmed.substringAfter("word=").substringBefore(',')
+                            val freqStr = trimmed.substringAfter("f=", "").substringBefore(',')
+                            val freq = freqStr.toIntOrNull() ?: 100
+                            putWord(out, word, freq)
+                        }
                     }
                     trimmed.contains('\t') -> {
                         val parts = trimmed.split('\t')
@@ -453,22 +741,16 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         includeEmoji: Boolean = true
     ): List<String> {
         if (rawPrefix.isEmpty()) return emptyList()
-        val dict = activeDict ?: run {
-            loadForLanguagesSync(
-                requestedPrimaryLang,
-                requestedLocale,
-                requestedSecondaryLangs,
-                requestedKey
-            )
-            activeDict
-        } ?: return emptyList()
-
-        val lower = rawPrefix.lowercase(dict.locale)
+        val dict = getOrLoadDict() ?: return emptyList()
         val words = dict.words
-        val freqs = dict.freqs
         if (words.isEmpty()) return emptyList()
 
-        // Binary search start of prefix range
+        val lower = rawPrefix.lowercase(dict.locale)
+        val foldedLower = foldAccents(lower)
+        val freqs = dict.freqs
+        val bestWords = ArrayList<Pair<String, Int>>(8)
+
+        // Binary search exact + prefix range
         var lo = 0
         var hi = words.size
         while (lo < hi) {
@@ -476,45 +758,43 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             if (words[mid] < lower) lo = mid + 1 else hi = mid
         }
 
-        // Collect top prefix matches scored by frequency + exactness
-        val bestWords = ArrayList<Pair<String, Int>>(6)
+        val hasExactMatch = (lo < words.size && words[lo] == lower) ||
+            dict.foldedExactIndex.containsKey(foldedLower)
+
+        val foldedExactIdx = dict.foldedExactIndex[foldedLower]
+        if (foldedExactIdx != null && words[foldedExactIdx] != lower) {
+            insertTopMatch(bestWords, words[foldedExactIdx], freqs[foldedExactIdx] + 4200, maxCount + 2)
+        }
+
         val prefixEnd = lower + '\uffff'
         var idx = lo
         var scanned = 0
         while (idx < words.size && words[idx] < prefixEnd && scanned < 250) {
             val candidate = words[idx]
             var score = freqs[idx]
-            if (candidate == lower) score += 2000
-            else if (candidate.length <= lower.length + 3) score += 150
+            if (candidate == lower) score += 5000
+            else if (candidate.length <= lower.length + 3) score += 450
             insertTopMatch(bestWords, candidate, score, maxCount + 2)
             idx++
             scanned++
         }
 
-        // If fewer than 2 matches, try lightweight edit-distance-1 fallback inside same first-letter bucket
-        if (bestWords.size < 2 && lower.length >= 2) {
-            val bucket = dict.buckets[lower[0]]
-            if (bucket != null) {
-                for (i in bucket) {
-                    val w = words[i]
-                    if (abs(w.length - lower.length) > 1) continue
-                    if (isEditDistanceAtMostOne(lower, w)) {
-                        insertTopMatch(bestWords, w, freqs[i], maxCount)
-                    }
-                }
-            }
+        // Whenever the typed token isn't a valid exact word, always surface spelling corrections
+        // ahead of unrelated prefix extensions (e.g. "helo" -> "hello", "teh" -> "the").
+        if (!hasExactMatch && foldedLower.length >= 2) {
+            collectCorrections(dict, foldedLower, allowDist2 = foldedLower.length >= 4, bestWords, maxCount + 2)
         }
 
         val styled = ArrayList<String>(maxCount)
         for ((w, _) in bestWords) {
             if (styled.size >= maxCount) break
-            val cased = applyCasePattern(w, rawPrefix)
+            val cased = applyCasePattern(w, rawPrefix, dict.locale)
             if (!styled.contains(cased)) styled.add(cased)
         }
 
-        // Surface matching emoji suggestion (Gboard style) alongside word candidates
+        // Surface matching emoji suggestion alongside word candidates
         if (includeEmoji && rawPrefix.length >= 2) {
-            val emojiMatches = EmojiRepository.findSuggestionsForWord(appContext, lower, 1)
+            val emojiMatches = EmojiRepository.findSuggestionsForWord(appContext, foldedLower, 1)
             val emoji = emojiMatches.firstOrNull()
             if (emoji != null && !styled.contains(emoji)) {
                 if (styled.size >= maxCount && maxCount >= 3) {
@@ -526,6 +806,131 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         }
 
         return styled
+    }
+
+    /**
+     * Returns true if the word (or its base form / hyphenated components) exists in the active
+     * dictionary or learned words, or if dictionary data is not yet available.
+     */
+    fun isKnownWord(rawWord: String): Boolean {
+        val trimmed = rawWord.trim()
+        if (trimmed.length < 2) return true
+        val dict = activeDict ?: return true
+        if (dict.words.isEmpty()) return true
+
+        val lower = trimmed.lowercase(dict.locale)
+        if (containsExactWord(dict, lower)) return true
+
+        // Handle possessives/contractions like "john's" -> check stem before apostrophe
+        val aposIdx = lower.indexOf('\'')
+        if (aposIdx > 1) {
+            val stem = lower.substring(0, aposIdx)
+            if (containsExactWord(dict, stem)) return true
+        }
+
+        // Handle hyphenated compound words like "well-known"
+        if (lower.contains('-')) {
+            val parts = lower.split('-')
+            if (parts.isNotEmpty() && parts.all { it.length <= 1 || containsExactWord(dict, it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Computes spelling correction suggestions (edit distance 1..2 with transposition support)
+     * preserving the input word's casing pattern.
+     */
+    fun getCorrectionSuggestions(rawWord: String, maxCount: Int = 4): List<String> {
+        val trimmed = rawWord.trim()
+        if (trimmed.length < 2 || maxCount <= 0) return emptyList()
+        val dict = getOrLoadDict() ?: return emptyList()
+        if (dict.words.isEmpty()) return emptyList()
+
+        val lower = trimmed.lowercase(dict.locale)
+        val foldedLower = foldAccents(lower)
+        val bestWords = ArrayList<Pair<String, Int>>(maxCount + 2)
+
+        val foldedExactIdx = dict.foldedExactIndex[foldedLower]
+        if (foldedExactIdx != null) {
+            val candidate = dict.words[foldedExactIdx]
+            if (candidate != lower) {
+                insertTopMatch(bestWords, candidate, dict.freqs[foldedExactIdx] + 4500, maxCount)
+            }
+        }
+
+        collectCorrections(dict, foldedLower, allowDist2 = foldedLower.length >= 4, bestWords, maxCount)
+
+        val result = ArrayList<String>(maxCount)
+        for ((w, _) in bestWords) {
+            if (result.size >= maxCount) break
+            if (w == lower) continue
+            val cased = applyCasePattern(w, rawWord, dict.locale)
+            if (!result.contains(cased) && !cased.equals(rawWord, ignoreCase = false)) {
+                result.add(cased)
+            }
+        }
+        return result
+    }
+
+    private fun getOrLoadDict(): LoadedDict? {
+        return activeDict ?: run {
+            loadForLanguagesSync(
+                requestedPrimaryLang,
+                requestedLocale,
+                requestedSecondaryLangs,
+                requestedKey
+            )
+            activeDict
+        }
+    }
+
+    private fun containsExactWord(dict: LoadedDict, lower: String): Boolean {
+        if (dict.words.binarySearch(lower) >= 0) return true
+        val folded = foldAccents(lower)
+        return dict.foldedExactIndex.containsKey(folded)
+    }
+
+    private fun collectCorrections(
+        dict: LoadedDict,
+        foldedLower: String,
+        allowDist2: Boolean,
+        out: MutableList<Pair<String, Int>>,
+        limit: Int
+    ) {
+        val len = foldedLower.length
+        val queryMask = asciiCharMask(foldedLower)
+        val words = dict.words
+        val foldedWords = dict.foldedWords
+        val freqs = dict.freqs
+
+        fun scanBucket(firstChar: Char, isPrimaryBucket: Boolean) {
+            val range = dict.buckets[firstChar] ?: return
+            for (i in range) {
+                val fw = foldedWords[i]
+                val lenDiff = abs(fw.length - len)
+                val maxAllowed = if (allowDist2 && isPrimaryBucket) 2 else 1
+                if (lenDiff > maxAllowed) continue
+
+                val candidateMask = asciiCharMask(fw)
+                if (Integer.bitCount(queryMask xor candidateMask) > maxAllowed * 2 + 1) continue
+
+                val dist = damerauDistanceAtMost(foldedLower, fw, maxAllowed)
+                if (dist == 1) {
+                    val bonus = if (fw.length == len) 2800 else 2550
+                    insertTopMatch(out, words[i], freqs[i] + bonus, limit)
+                } else if (dist == 2 && allowDist2) {
+                    insertTopMatch(out, words[i], freqs[i] + 900, limit)
+                }
+            }
+        }
+
+        scanBucket(foldedLower[0], isPrimaryBucket = true)
+        if (len >= 2 && foldedLower[1] != foldedLower[0]) {
+            // Catches transposed/wrong first letter such as "teh" -> "the", "ehllo" -> "hello"
+            scanBucket(foldedLower[1], isPrimaryBucket = false)
+        }
     }
 
     fun interface GlideCandidateConsumer {
@@ -643,6 +1048,88 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         }
     }
 
+    private fun damerauDistanceAtMost(a: String, b: String, maxDist: Int): Int {
+        if (maxDist <= 1) {
+            return if (isEditDistanceAtMostOne(a, b)) 1 else maxDist + 1
+        }
+        val la = a.length
+        val lb = b.length
+        if (abs(la - lb) > maxDist) return maxDist + 1
+        if (la <= 1 || lb <= 1) {
+            return if (isEditDistanceAtMostOne(a, b)) 1 else maxDist + 1
+        }
+
+        var prevPrev = IntArray(lb + 1)
+        var prev = IntArray(lb + 1) { it }
+        var curr = IntArray(lb + 1)
+        val inf = maxDist + 2
+
+        for (i in 1..la) {
+            curr[0] = i
+            val from = maxOf(1, i - maxDist)
+            val to = minOf(lb, i + maxDist)
+            if (from > 1) curr[from - 1] = inf
+            var rowMin = curr[0]
+            val ai = a[i - 1]
+            for (j in from..to) {
+                val bj = b[j - 1]
+                val cost = if (ai == bj) 0 else 1
+                var best = minOf(
+                    minOf(prev[j] + 1, curr[j - 1] + 1),
+                    prev[j - 1] + cost
+                )
+                if (i > 1 && j > 1 && ai == b[j - 2] && a[i - 2] == bj) {
+                    val trans = prevPrev[j - 2] + 1
+                    if (trans < best) best = trans
+                }
+                curr[j] = best
+                if (best < rowMin) rowMin = best
+            }
+            if (to < lb) curr[to + 1] = inf
+            if (rowMin > maxDist) return maxDist + 1
+            val tmp = prevPrev
+            prevPrev = prev
+            prev = curr
+            curr = tmp
+        }
+        val dist = prev[lb]
+        return if (dist <= maxDist) dist else maxDist + 1
+    }
+
+    private fun asciiCharMask(s: String): Int {
+        var mask = 0
+        for (i in s.indices) {
+            val c = s[i]
+            if (c in 'a'..'z') {
+                mask = mask or (1 shl (c - 'a'))
+            }
+        }
+        return mask
+    }
+
+    private fun foldAccents(s: String): String {
+        var allAscii = true
+        for (i in s.indices) {
+            if (s[i].code >= 128) {
+                allAscii = false
+                break
+            }
+        }
+        if (allAscii) return s
+        val nfd = Normalizer.normalize(s, Normalizer.Form.NFD)
+        val sb = StringBuilder(nfd.length)
+        for (i in nfd.indices) {
+            val ch = nfd[i]
+            val type = Character.getType(ch)
+            if (type != Character.NON_SPACING_MARK.toInt() &&
+                type != Character.COMBINING_SPACING_MARK.toInt()
+            ) {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
     private fun isEditDistanceAtMostOne(a: String, b: String): Boolean {
         val la = a.length
         val lb = b.length
@@ -678,6 +1165,8 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
 
     companion object {
         private const val MAX_LEARNED_WORDS = 400
+        private const val MAX_BINARY_DICT_BYTES = 6 * 1024 * 1024
+        private const val AOSP_BINARY_MAGIC = -0x643EC502 // 0x9BC13AFE signed int
 
         @Volatile
         private var instance: WordDictionaryEngine? = null
@@ -694,7 +1183,14 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
             val clean = localeTag.trim().lowercase(Locale.ROOT)
             if (clean.isEmpty()) return "en"
             val sep = clean.indexOfAny(charArrayOf('_', '-'))
-            return if (sep > 0) clean.substring(0, sep) else clean
+            val base = if (sep > 0) clean.substring(0, sep) else clean
+            return when (base) {
+                "in" -> "id" // Android Java legacy code for Indonesian
+                "iw" -> "he" // Android Java legacy code for Hebrew
+                "ji" -> "yi" // Android Java legacy code for Yiddish
+                "no" -> "nb" // Norwegian fallback
+                else -> base
+            }
         }
 
         private fun isValidWordChar(c: Char): Boolean {

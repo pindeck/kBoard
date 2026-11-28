@@ -27,6 +27,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         fun onPanelToggle(mode: ImePanelMode)
         fun onToggleOneHanded()
         fun onToggleNumberRow()
+        fun onSwitchLanguage()
         fun onOpenSettings()
         fun onQuickPaste(item: ClipboardItem)
         fun onDismissQuickPaste()
@@ -40,21 +41,20 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
     private var activeMode: ImePanelMode = ImePanelMode.KEYBOARD
     private var oneHandedActive: Boolean = false
     private var numberRowActive: Boolean = false
-    private var collapsed: Boolean = false
+    private var languageCode: String = "EN"
     private var showAllTools: Boolean = false
     private var showToolsOverride: Boolean = false
     private var quickPasteItem: ClipboardItem? = null
-    private var lastQuickPasteId: String? = null
     private var pinnedToolIds: Set<String> = setOf(
         Settings.TOOL_EMOJI,
         Settings.TOOL_CLIPBOARD,
+        Settings.TOOL_TEXT_EDIT,
         Settings.TOOL_SETTINGS
     )
     private var suggestions: List<String> = emptyList()
     private var isGlideSuggestions: Boolean = false
 
     private val density = resources.displayMetrics.density
-    private val collapseBtn: ImageButton
     private val actionsScroll: HorizontalScrollView
     private val actionsRow: LinearLayout
 
@@ -66,6 +66,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
     private val textEditBtn: ImageButton
     private val oneHandedBtn: ImageButton
     private val numberRowBtn: TextView
+    private val languageBtn: TextView
     private val settingsBtn: ImageButton
     private val moreToolsBtn: TextView
 
@@ -74,6 +75,8 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
     private val quickPasteText: TextView
     private val quickPasteDismiss: ImageButton
 
+    private val orderedToolEntries: List<Pair<String, View>>
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -81,20 +84,6 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         val vPad = dp(4)
         setPadding(hPad, vPad, hPad, vPad)
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(48))
-
-        collapseBtn = createIconButton(
-            R.drawable.ic_gboard_chevron_left,
-            context.getString(R.string.toolbar_toggle_expand)
-        ) {
-            if (suggestions.isNotEmpty() && activeMode == ImePanelMode.KEYBOARD) {
-                showToolsOverride = !showToolsOverride
-                collapsed = false
-            } else {
-                collapsed = !collapsed
-            }
-            applyStateVisuals()
-        }
-        addView(collapseBtn, LayoutParams(dp(44), dp(40)))
 
         suggestionsRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -155,8 +144,8 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         quickPasteChip.addView(quickPasteText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         quickPasteChip.addView(quickPasteDismiss)
         val chipLp = LayoutParams(0, dp(36), 1f).apply {
-            marginStart = dp(4)
-            marginEnd = dp(4)
+            marginStart = dp(2)
+            marginEnd = dp(6)
         }
         addView(quickPasteChip, chipLp)
 
@@ -221,6 +210,18 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
                 true
             }
         }
+        languageBtn = TextView(context).apply {
+            text = languageCode
+            contentDescription = context.getString(R.string.toolbar_language)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create(themeColors.typeface, Typeface.BOLD)
+            setOnClickListener { listener?.onSwitchLanguage() }
+            setOnLongClickListener {
+                listener?.onTogglePinTool(Settings.TOOL_LANGUAGE)
+                true
+            }
+        }
         settingsBtn = createIconButton(
             R.drawable.sym_keyboard_settings,
             context.getString(R.string.toolbar_settings)
@@ -232,36 +233,54 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
                 true
             }
         }
-        moreToolsBtn = TextView(context).apply {
-            text = "•••"
-            contentDescription = context.getString(R.string.toolbar_more_tools)
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create(themeColors.typeface, Typeface.BOLD)
-            setOnClickListener {
-                showAllTools = !showAllTools
-                applyStateVisuals()
-            }
-        }
 
-        val btnLp = LayoutParams(dp(44), dp(38)).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
+        orderedToolEntries = listOf(
+            Settings.TOOL_EMOJI to emojiBtn,
+            Settings.TOOL_CLIPBOARD to clipboardBtn,
+            Settings.TOOL_TEXT_EDIT to textEditBtn,
+            Settings.TOOL_ONE_HANDED to oneHandedBtn,
+            Settings.TOOL_NUMBER_ROW to numberRowBtn,
+            Settings.TOOL_LANGUAGE to languageBtn,
+            Settings.TOOL_SETTINGS to settingsBtn
+        )
+        for ((_, btn) in orderedToolEntries) {
+            actionsRow.addView(btn, LayoutParams(dp(44), dp(38)))
         }
-        actionsRow.addView(emojiBtn, btnLp)
-        actionsRow.addView(clipboardBtn, btnLp)
-        actionsRow.addView(textEditBtn, btnLp)
-        actionsRow.addView(oneHandedBtn, btnLp)
-        actionsRow.addView(numberRowBtn, btnLp)
-        actionsRow.addView(settingsBtn, btnLp)
-        actionsRow.addView(moreToolsBtn, btnLp)
 
         actionsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = true
             addView(actionsRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         }
-        addView(actionsScroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        addView(actionsScroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 4f))
+
+        moreToolsBtn = TextView(context).apply {
+            text = "•••"
+            contentDescription = context.getString(R.string.toolbar_more_tools)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(themeColors.typeface, Typeface.BOLD)
+            setOnClickListener {
+                if (suggestions.isNotEmpty() && activeMode == ImePanelMode.KEYBOARD) {
+                    if (!showToolsOverride) {
+                        showToolsOverride = true
+                        showAllTools = false
+                    } else if (!showAllTools) {
+                        showAllTools = true
+                    } else {
+                        showAllTools = false
+                        showToolsOverride = false
+                    }
+                } else {
+                    showAllTools = !showAllTools
+                }
+                applyStateVisuals()
+            }
+        }
+        addView(moreToolsBtn, LayoutParams(dp(44), dp(38)).apply {
+            marginStart = dp(4)
+        })
 
         applyTheme(themeColors)
     }
@@ -285,6 +304,7 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         setBackgroundColor(colors.background)
         quickPasteText.typeface = colors.typeface
         numberRowBtn.typeface = Typeface.create(colors.typeface, Typeface.BOLD)
+        languageBtn.typeface = Typeface.create(colors.typeface, Typeface.BOLD)
         moreToolsBtn.typeface = Typeface.create(colors.typeface, Typeface.BOLD)
         for (slot in suggestionSlots) {
             slot.typeface = colors.typeface
@@ -297,20 +317,17 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         oneHanded: Boolean,
         numberRow: Boolean,
         quickPaste: ClipboardItem?,
-        pinnedTools: Set<String> = pinnedToolIds
+        pinnedTools: Set<String> = pinnedToolIds,
+        langCode: String = languageCode
     ) {
         activeMode = mode
         oneHandedActive = oneHanded
         numberRowActive = numberRow
-        if (quickPaste != null && quickPaste.id != lastQuickPasteId) {
-            collapsed = false
-        }
-        lastQuickPasteId = quickPaste?.id
+        languageCode = langCode.ifBlank { "EN" }.uppercase()
         quickPasteItem = quickPaste
-        pinnedToolIds = pinnedTools
+        pinnedToolIds = pinnedTools.take(Settings.MAX_PINNED_TOOLBAR_TOOLS).toSet()
         if (mode != ImePanelMode.KEYBOARD) {
             showToolsOverride = false
-            collapsed = false
         }
         applyStateVisuals()
     }
@@ -323,9 +340,36 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         applyStateVisuals()
     }
 
-    private fun isToolVisible(toolId: String, forceShow: Boolean = false): Boolean {
-        if (forceShow || showAllTools) return true
-        return toolId in pinnedToolIds
+    private fun isActiveTool(toolId: String): Boolean {
+        return when (toolId) {
+            Settings.TOOL_EMOJI -> activeMode == ImePanelMode.EMOJI
+            Settings.TOOL_CLIPBOARD -> activeMode == ImePanelMode.CLIPBOARD
+            Settings.TOOL_TEXT_EDIT -> activeMode == ImePanelMode.TEXT_EDIT
+            Settings.TOOL_ONE_HANDED -> oneHandedActive
+            else -> false
+        }
+    }
+
+    private fun computeVisibleToolIds(showQuickPaste: Boolean): Set<String> {
+        if (showAllTools) {
+            return orderedToolEntries.map { it.first }.toSet()
+        }
+        val selected = LinkedHashSet<String>(Settings.MAX_PINNED_TOOLBAR_TOOLS)
+        // Always ensure active panel tool is visible when open
+        for ((id, _) in orderedToolEntries) {
+            if (isActiveTool(id) && selected.size < Settings.MAX_PINNED_TOOLBAR_TOOLS) {
+                selected.add(id)
+            }
+        }
+        // Add pinned tools in display order up to 4 max (leaving slot 5 for •••)
+        val maxPinnedShown = if (showQuickPaste) 2 else Settings.MAX_PINNED_TOOLBAR_TOOLS
+        for ((id, _) in orderedToolEntries) {
+            if (selected.size >= maxPinnedShown) break
+            if (id in pinnedToolIds) {
+                selected.add(id)
+            }
+        }
+        return selected
     }
 
     private fun applyStateVisuals() {
@@ -336,20 +380,30 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             activeMode == ImePanelMode.KEYBOARD &&
             !showToolsOverride
 
-        val chevronRight = showingSuggestions || collapsed
-        collapseBtn.setImageResource(
-            if (chevronRight) R.drawable.ic_gboard_chevron_right else R.drawable.ic_gboard_chevron_left
+        // Always keep ••• as the last slot on the toolbar
+        moreToolsBtn.visibility = View.VISIBLE
+        moreToolsBtn.text = "•••"
+        moreToolsBtn.background = c.pillRippleDrawable(
+            if (showAllTools && !showingSuggestions) c.functionalContainer else c.surfaceContainer,
+            radius
         )
-        collapseBtn.contentDescription = context.getString(
-            if (chevronRight) R.string.toolbar_expand else R.string.toolbar_collapse
+        moreToolsBtn.setTextColor(
+            if (showAllTools && !showingSuggestions) c.accent else c.textPrimary
         )
-        collapseBtn.setColorFilter(c.textPrimary)
-        collapseBtn.background = c.pillRippleDrawable(c.surfaceContainer, radius)
 
         if (showingSuggestions) {
             suggestionsRow.visibility = View.VISIBLE
             quickPasteChip.visibility = View.GONE
             actionsScroll.visibility = View.GONE
+
+            (moreToolsBtn.layoutParams as LayoutParams).apply {
+                width = dp(44)
+                height = dp(38)
+                weight = 0f
+                marginStart = dp(4)
+                marginEnd = 0
+            }
+            moreToolsBtn.requestLayout()
 
             for (i in suggestionSlots.indices) {
                 val slot = suggestionSlots[i]
@@ -378,13 +432,9 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
 
         suggestionsRow.visibility = View.GONE
 
-        if (collapsed) {
-            quickPasteChip.visibility = View.GONE
-            actionsScroll.visibility = View.GONE
-            return
-        }
-
-        val showQuickPaste = quickPasteItem != null && activeMode == ImePanelMode.KEYBOARD
+        val showQuickPaste = quickPasteItem != null &&
+            activeMode == ImePanelMode.KEYBOARD &&
+            !showAllTools
         if (showQuickPaste) {
             quickPasteChip.visibility = View.VISIBLE
             quickPasteChip.background = c.pillRippleDrawable(c.functionalContainer, radius)
@@ -396,55 +446,76 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             quickPasteChip.visibility = View.GONE
         }
 
-        actionsScroll.visibility = View.VISIBLE
-        if (showQuickPaste) {
-            (actionsScroll.layoutParams as LayoutParams).weight = 0f
-            (actionsScroll.layoutParams as LayoutParams).width = LayoutParams.WRAP_CONTENT
-        } else {
-            (actionsScroll.layoutParams as LayoutParams).weight = 1f
-            (actionsScroll.layoutParams as LayoutParams).width = 0
-        }
-        actionsScroll.requestLayout()
-
-        emojiBtn.visibility = if (isToolVisible(Settings.TOOL_EMOJI, activeMode == ImePanelMode.EMOJI)) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        clipboardBtn.visibility = if (isToolVisible(Settings.TOOL_CLIPBOARD, activeMode == ImePanelMode.CLIPBOARD)) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        textEditBtn.visibility = if (isToolVisible(Settings.TOOL_TEXT_EDIT, activeMode == ImePanelMode.TEXT_EDIT)) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        oneHandedBtn.visibility = if (!showQuickPaste && isToolVisible(Settings.TOOL_ONE_HANDED, oneHandedActive)) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        numberRowBtn.visibility = if (!showQuickPaste && isToolVisible(Settings.TOOL_NUMBER_ROW)) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        settingsBtn.visibility = if (isToolVisible(Settings.TOOL_SETTINGS)) {
-            View.VISIBLE
-        } else {
-            View.GONE
+        val visibleIds = computeVisibleToolIds(showQuickPaste)
+        var visibleCount = 0
+        for ((id, btn) in orderedToolEntries) {
+            val isVisible = id in visibleIds
+            btn.visibility = if (isVisible) View.VISIBLE else View.GONE
+            if (isVisible) visibleCount++
         }
 
-        val hasHiddenTools = pinnedToolIds.size < 6
-        moreToolsBtn.visibility = if (hasHiddenTools || showAllTools) View.VISIBLE else View.GONE
-        moreToolsBtn.text = if (showAllTools) "‹" else "•••"
-        moreToolsBtn.background = c.pillRippleDrawable(
-            if (showAllTools) c.functionalContainer else c.surfaceContainer,
-            radius
-        )
-        moreToolsBtn.setTextColor(if (showAllTools) c.accent else c.textPrimary)
+        val evenlySpacedPinned = !showAllTools && !showQuickPaste && visibleCount > 0
+        actionsScroll.visibility = if (visibleCount > 0) View.VISIBLE else View.GONE
+        actionsScroll.isFillViewport = evenlySpacedPinned
+
+        val scrollLp = actionsScroll.layoutParams as LayoutParams
+        val moreLp = moreToolsBtn.layoutParams as LayoutParams
+
+        if (evenlySpacedPinned) {
+            scrollLp.width = 0
+            scrollLp.weight = visibleCount.toFloat()
+            moreLp.width = 0
+            moreLp.weight = 1f
+            moreLp.marginStart = dp(4)
+            moreLp.marginEnd = dp(2)
+        } else if (showQuickPaste) {
+            scrollLp.width = LayoutParams.WRAP_CONTENT
+            scrollLp.weight = 0f
+            moreLp.width = dp(42)
+            moreLp.weight = 0f
+            moreLp.marginStart = dp(4)
+            moreLp.marginEnd = 0
+        } else if (visibleCount == 0) {
+            scrollLp.width = 0
+            scrollLp.weight = 1f
+            moreLp.width = dp(48)
+            moreLp.weight = 0f
+            moreLp.marginStart = dp(4)
+            moreLp.marginEnd = 0
+        } else {
+            // showAllTools expanded horizontal strip with ••• anchored last
+            scrollLp.width = 0
+            scrollLp.weight = 1f
+            moreLp.width = dp(46)
+            moreLp.weight = 0f
+            moreLp.marginStart = dp(6)
+            moreLp.marginEnd = 0
+        }
+        actionsScroll.layoutParams = scrollLp
+        moreToolsBtn.layoutParams = moreLp
+
+        for ((id, btn) in orderedToolEntries) {
+            if (btn.visibility != View.VISIBLE) continue
+            val lp = btn.layoutParams as LayoutParams
+            if (evenlySpacedPinned) {
+                lp.width = 0
+                lp.height = dp(38)
+                lp.weight = 1f
+                lp.marginStart = dp(4)
+                lp.marginEnd = dp(4)
+            } else {
+                lp.width = if (showQuickPaste) dp(40) else dp(46)
+                lp.height = dp(38)
+                lp.weight = 0f
+                lp.marginStart = dp(3)
+                lp.marginEnd = dp(3)
+            }
+            btn.layoutParams = lp
+        }
+        actionsRow.requestLayout()
+        moreToolsBtn.requestLayout()
+
+        languageBtn.text = languageCode
 
         styleToolIcon(emojiBtn, activeMode == ImePanelMode.EMOJI, Settings.TOOL_EMOJI in pinnedToolIds)
         styleToolIcon(clipboardBtn, activeMode == ImePanelMode.CLIPBOARD, Settings.TOOL_CLIPBOARD in pinnedToolIds)
@@ -452,14 +523,8 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
         styleToolIcon(oneHandedBtn, oneHandedActive, Settings.TOOL_ONE_HANDED in pinnedToolIds)
         styleToolIcon(settingsBtn, false, Settings.TOOL_SETTINGS in pinnedToolIds)
 
-        val numberPinnedOutline = if (showAllTools && Settings.TOOL_NUMBER_ROW in pinnedToolIds) c.accent else 0
-        numberRowBtn.background = c.pillRippleDrawable(
-            if (numberRowActive) c.accent else c.surfaceContainer,
-            radius,
-            numberPinnedOutline,
-            if (numberPinnedOutline != 0) dp(1) else 0
-        )
-        numberRowBtn.setTextColor(if (numberRowActive) c.onAccent else c.textPrimary)
+        styleToolText(numberRowBtn, numberRowActive, Settings.TOOL_NUMBER_ROW in pinnedToolIds)
+        styleToolText(languageBtn, false, Settings.TOOL_LANGUAGE in pinnedToolIds)
     }
 
     private fun styleToolIcon(button: ImageButton, active: Boolean, pinned: Boolean) {
@@ -474,6 +539,20 @@ class KeyboardToolbarView(context: Context) : LinearLayout(context) {
             button.background = c.pillRippleDrawable(c.surfaceContainer, radius, strokeColor, strokeWidth)
             button.setColorFilter(c.textPrimary)
         }
+    }
+
+    private fun styleToolText(button: TextView, active: Boolean, pinned: Boolean) {
+        val c = themeColors
+        val radius = dp(18).toFloat()
+        val strokeColor = if (showAllTools && pinned && !active) c.accent else 0
+        val strokeWidth = if (strokeColor != 0) dp(1) else 0
+        button.background = c.pillRippleDrawable(
+            if (active) c.accent else c.surfaceContainer,
+            radius,
+            strokeColor,
+            strokeWidth
+        )
+        button.setTextColor(if (active) c.onAccent else c.textPrimary)
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()

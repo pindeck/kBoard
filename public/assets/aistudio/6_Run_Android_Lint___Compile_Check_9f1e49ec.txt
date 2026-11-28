@@ -1,0 +1,16 @@
+﻿2026-11-28T10:19:12.5787654Z ##[group]Run ./gradlew :app:compileDebugKotlin :app:compileReleaseKotlin
+2026-11-28T10:19:12.5788231Z [36;1m./gradlew :app:compileDebugKotlin :app:compileReleaseKotlin[0m
+2026-11-28T10:19:12.5813053Z shell: /usr/bin/bash -e {0}
+2026-11-28T10:19:12.5813349Z env:
+2026-11-28T10:19:12.5813728Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-11-28T10:19:12.5814197Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-11-28T10:19:12.5814616Z   GRADLE_ACTION_ID: gradle/actions/setup-gradle
+2026-11-28T10:19:12.5814952Z   GRADLE_USER_HOME: /home/runner/.gradle
+2026-11-28T10:19:12.5815295Z   GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+2026-11-28T10:19:12.5815633Z   GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+2026-11-28T10:19:12.5816039Z   DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+2026-11-28T10:19:12.5816507Z   DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+2026-11-28T10:19:12.5816820Z   GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+2026-11-28T10:19:12.5817942Z ##[endgroup]
+2026-11-28T10:19:12.5943256Z Error: Unable to access jarfile /home/runner/work/kBoard/kBoard/gradle/wrapper/gradle-wrapper.jar
+2026-11-28T10:19:12.5946810Z ##[error]Process completed with exit code 1.

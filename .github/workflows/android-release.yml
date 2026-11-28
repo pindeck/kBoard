@@ -26,21 +26,26 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle cache
+      - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Prepare debug keystore
+      - name: Prepare debug keystore and Android SDK licenses
         run: |
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
-          chmod +x gradlew
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
 
-      - name: Run Android Lint & Compile Check
-        run: ./gradlew :app:compileDebugKotlin :app:compileReleaseKotlin
+      - name: Run Compile Check
+        run: gradle :app:compileDebugKotlin :app:compileReleaseKotlin
 
       - name: Build Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease
+        run: gradle assembleDebug assembleRelease
 
       - name: Sign Release APK (when signing secret is configured)
         env:
@@ -68,14 +73,14 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: simple-keyboard-debug-apk
+          name: kBoard-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: simple-keyboard-release-apk
+          name: kBoard-release-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 90
 

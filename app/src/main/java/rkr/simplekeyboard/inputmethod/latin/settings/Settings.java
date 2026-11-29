@@ -57,6 +57,7 @@ public final class Settings extends BroadcastReceiver implements SharedPreferenc
     public static final String PREF_ENABLE_IME_SWITCH = "pref_enable_ime_switch";
     public static final String PREF_ENABLED_SUBTYPES = "pref_enabled_subtypes";
     public static final String PREF_KEYPRESS_SOUND_VOLUME = "pref_keypress_sound_volume";
+    public static final String PREF_VIBRATE_DURATION = "pref_vibrate_duration";
     public static final String PREF_KEY_LONGPRESS_TIMEOUT = "pref_key_longpress_timeout";
     public static final String PREF_KEYBOARD_HEIGHT = "pref_keyboard_height";
     public static final String PREF_BOTTOM_OFFSET_PORTRAIT = "pref_bottom_offset_portrait";
@@ -205,6 +206,7 @@ public final class Settings extends BroadcastReceiver implements SharedPreferenc
                         prefsEditor.putFloat(key, appRestrictions.getInt(key) / 100f);
                         break;
                     case PREF_KEY_LONGPRESS_TIMEOUT:
+                    case PREF_VIBRATE_DURATION:
                     case PREF_BOTTOM_OFFSET_PORTRAIT:
                         Log.i(TAG, "Loading restriction: " + key + "=" + appRestrictions.getInt(key));
                         prefsEditor.putInt(key, appRestrictions.getInt(key));
@@ -395,6 +397,10 @@ public final class Settings extends BroadcastReceiver implements SharedPreferenc
 
     public static float readDefaultKeypressSoundVolume() {
         return DEFAULT_KEYPRESS_SOUND_VOLUME;
+    }
+
+    public static int readKeypressVibrationDuration(final SharedPreferences prefs) {
+        return prefs.getInt(PREF_VIBRATE_DURATION, UNDEFINED_PREFERENCE_VALUE_INT);
     }
 
     public static int readKeyLongpressTimeout(final SharedPreferences prefs,

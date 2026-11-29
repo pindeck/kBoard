@@ -4,16 +4,17 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -321,7 +322,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
 
         val cap = maxWordsInRam
         appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            parseDictionaryStream(stream, parsed, cap * 2)
+            parseDictionaryStream(stream, parsed, cap + 4_000)
         } ?: return 0
 
         if (parsed.isEmpty()) return 0
@@ -393,7 +394,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                                 || name.endsWith(".tsv") || name.endsWith(".csv")
                                 || name.endsWith(".json") || !name.contains('.')
                             if (supported) {
-                                parseDictionaryStream(zis, out, maxRead, depth + 1)
+                                parseDictionaryStream(NonClosingInputStream(zis), out, maxRead, depth + 1)
                                 processed++
                             }
                         }
@@ -409,6 +410,15 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         // AOSP compiled binary .dict magic (0x9BC13AFE)
         if (readCount >= 4 && b0 == 0x9B && b1 == 0xC1 && b2 == 0x3A && b3 == 0xFE) {
             parseAospBinaryDictionary(bis, out, maxRead)
+            return
+        }
+
+        // Reject unrecognized binary files before reading as text
+        bis.mark(512)
+        val probe = ByteArray(512)
+        val probeRead = bis.read(probe)
+        bis.reset()
+        if (probeRead > 0 && looksLikeBinaryData(probe, probeRead)) {
             return
         }
 
@@ -436,10 +446,37 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         }
     }
 
+    private class NonClosingInputStream(input: InputStream) : FilterInputStream(input) {
+        override fun close() {
+            // Keep underlying archive stream open for subsequent entries
+        }
+    }
+
+    private fun looksLikeBinaryData(buf: ByteArray, len: Int): Boolean {
+        var suspicious = 0
+        for (i in 0 until len) {
+            val b = buf[i].toInt() and 0xFF
+            if (b == 0) return true
+            if (b < 0x09 || (b in 0x0E..0x1F)) suspicious++
+        }
+        return suspicious * 8 > len
+    }
+
+    private class BinaryParseState(
+        val deadlineMs: Long,
+        val visitedOffsets: HashSet<Int> = HashSet(2048),
+        var steps: Int = 0
+    ) {
+        fun canContinue(): Boolean {
+            if (steps >= MAX_BINARY_STEPS) return false
+            if ((steps and 0xFF) == 0 && SystemClock.elapsedRealtime() > deadlineMs) return false
+            return true
+        }
+    }
+
     /**
      * Bounded reader for AOSP LatinIME binary `.dict` (v2/v3/v4, magic 0x9BC13AFE).
-     * Traverses PtNodeArrays strictly within buffer bounds to extract words & frequencies
-     * without allocating heavy trie structures.
+     * Traverses PtNodeArrays strictly within buffer bounds with cycle and step budgets.
      */
     private fun parseAospBinaryDictionary(
         stream: InputStream,
@@ -459,27 +496,23 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         val magic = readBeInt(buf, 0)
         if (magic != AOSP_BINARY_MAGIC) return
         val version = readBeUnsignedShort(buf, 4)
-        val rootOffset: Int = if (version >= 3) {
-            // v3/v4 header: magic(4) + version(2) + flags(2) + headerSize(4)
-            val hdrSize = readBeInt(buf, 8)
-            if (hdrSize in 12 until buf.size) hdrSize else 12
+        val hdrSize = readBeInt(buf, 8)
+        val rootOffset: Int = if (hdrSize in 12 until buf.size) {
+            hdrSize
         } else {
-            // v2 header: magic(4) + version(2) + flags(2) + attribute list ending at 0
             var pos = 8
             while (pos + 2 < buf.size) {
                 val b = buf[pos].toInt() and 0xFF
-                if (b == 0) {
-                    pos++
-                    break
-                }
                 pos++
+                if (b == 0) break
             }
             pos.coerceAtMost(buf.size)
         }
 
         if (rootOffset >= buf.size) return
         val wordBuf = CharArray(36)
-        traverseAospPtNodeArray(buf, rootOffset, version, wordBuf, 0, out, maxRead, depth = 0)
+        val state = BinaryParseState(deadlineMs = SystemClock.elapsedRealtime() + MAX_IMPORT_PARSE_MS)
+        traverseAospPtNodeArray(buf, rootOffset, version, wordBuf, 0, out, maxRead, depth = 0, state = state)
     }
 
     private fun traverseAospPtNodeArray(
@@ -490,9 +523,12 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         wordLen: Int,
         out: HashMap<String, Int>,
         maxRead: Int,
-        depth: Int
+        depth: Int,
+        state: BinaryParseState
     ) {
-        if (depth > 32 || offset <= 0 || offset >= buf.size || out.size >= maxRead) return
+        if (depth > 28 || offset <= 0 || offset >= buf.size || out.size >= maxRead) return
+        if (!state.canContinue()) return
+        if (!state.visitedOffsets.add(offset)) return
         var pos = offset
 
         val b0 = buf[pos++].toInt() and 0xFF
@@ -502,20 +538,20 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         } else {
             b0
         }
-        if (count <= 0 || count > 512) return
+        if (count <= 0 || count > 1024) return
 
         for (nodeIdx in 0 until count) {
-            if (pos >= buf.size || out.size >= maxRead) return
+            if (pos >= buf.size || out.size >= maxRead || !state.canContinue()) return
+            state.steps++
             val flags = buf[pos++].toInt() and 0xFF
 
-            val childrenAddrType = flags and 0x03
+            val childrenAddrType = (flags ushr 6) and 0x03
             val hasMultipleChars = (flags and 0x20) != 0
-            val isTerminal = (flags and 0x40) != 0 || (version == 2 && (flags and 0x40) != 0)
-            val isNotAWord = (flags and 0x10) != 0
-            val hasBigrams = (flags and 0x08) != 0
-            val hasShortcuts = (flags and 0x80) != 0
+            val isTerminal = (flags and 0x10) != 0
+            val hasShortcuts = (flags and 0x08) != 0
+            val hasBigrams = (flags and 0x04) != 0
+            val isNotAWord = (flags and 0x02) != 0
 
-            // Read children offset (1, 2, or 3 bytes, or 4 in some variants; negative bit 0x04 in moved nodes)
             val childrenByteLen = when (childrenAddrType) {
                 1 -> 1
                 2 -> 2
@@ -523,18 +559,22 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                 else -> 0
             }
             if (pos + childrenByteLen > buf.size) return
+            val addrFieldPos = pos
             var childrenOffset = -1
             if (childrenByteLen > 0) {
                 var rel = 0
                 for (k in 0 until childrenByteLen) {
                     rel = (rel shl 8) or (buf[pos++].toInt() and 0xFF)
                 }
+                if (childrenByteLen == 3 && (rel and 0x800000) != 0) {
+                    rel -= 0x1000000
+                }
                 if (rel > 0) {
-                    childrenOffset = if (version >= 3) offset + rel else rel
+                    childrenOffset = if (version >= 3) addrFieldPos + rel else rel
                 }
             }
 
-            // Read node characters
+            // Read node characters (AOSP encodes high-bit chars in 2 bytes)
             var newWordLen = wordLen
             if (hasMultipleChars) {
                 var guard = 0
@@ -555,7 +595,6 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                 }
             }
 
-            // Read terminal frequency
             if (isTerminal) {
                 if (pos >= buf.size) return
                 val rawFreq = buf[pos++].toInt() and 0xFF
@@ -565,7 +604,6 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                 }
             }
 
-            // Skip optional shortcut targets & bigram attributes inside node payload
             if (hasShortcuts && pos + 2 <= buf.size) {
                 val scSize = readBeUnsignedShort(buf, pos)
                 if (scSize in 2..512 && pos + scSize <= buf.size) {
@@ -576,7 +614,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                 var bgGuard = 0
                 while (pos < buf.size && bgGuard < 64) {
                     val attrFlags = buf[pos++].toInt() and 0xFF
-                    val addrSize = when (attrFlags and 0x03) {
+                    val addrSize = when ((attrFlags ushr 4) and 0x03) {
                         1 -> 1
                         2 -> 2
                         3 -> 3
@@ -588,7 +626,7 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                 }
             }
 
-            if (childrenOffset in (offset + 1) until buf.size && newWordLen <= 32) {
+            if (childrenOffset in 1 until buf.size && newWordLen <= 32) {
                 traverseAospPtNodeArray(
                     buf = buf,
                     offset = childrenOffset,
@@ -597,7 +635,8 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
                     wordLen = newWordLen,
                     out = out,
                     maxRead = maxRead,
-                    depth = depth + 1
+                    depth = depth + 1,
+                    state = state
                 )
             }
         }
@@ -607,11 +646,10 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         if (pos >= buf.size) return 0 to 1
         val b0 = buf[pos].toInt() and 0xFF
         if (b0 < 0x80) return b0 to 1
-        if (pos + 2 >= buf.size) return 0 to (buf.size - pos)
+        if (pos + 1 >= buf.size) return 0 to 1
         val b1 = buf[pos + 1].toInt() and 0xFF
-        val b2 = buf[pos + 2].toInt() and 0xFF
-        val codePoint = ((b0 and 0x7F) shl 16) or (b1 shl 8) or b2
-        return (if (codePoint <= 0xFFFF) codePoint else '?'.code) to 3
+        val codeUnit = ((b0 and 0x7F) shl 8) or b1
+        return codeUnit to 2
     }
 
     private fun readBeInt(buf: ByteArray, pos: Int): Int {
@@ -671,56 +709,80 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
         out: HashMap<String, Int>,
         maxRead: Int
     ) {
+        val deadlineMs = SystemClock.elapsedRealtime() + MAX_IMPORT_PARSE_MS
         var line = reader.readLine()
+        var lineCount = 0
         var rankWeight = 5000
-        while (line != null && out.size < maxRead) {
-            val trimmed = line.trim()
-            if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith("//")) {
-                when {
-                    // AOSP combined text .dict header/metadata lines
-                    trimmed.startsWith("dictionary=") ||
-                        trimmed.startsWith("locale=") ||
-                        trimmed.startsWith("bigram=") ||
-                        trimmed.startsWith("shortcut=") -> Unit
-                    // AOSP combined .dict entry:  word=apple,f=200,flags=,originalFreq=200
-                    trimmed.startsWith("word=") -> {
-                        if (!trimmed.contains("not_a_word=true")) {
-                            val word = trimmed.substringAfter("word=").substringBefore(',')
-                            val freqStr = trimmed.substringAfter("f=", "").substringBefore(',')
-                            val freq = freqStr.toIntOrNull() ?: 100
+        while (line != null && out.size < maxRead && lineCount < MAX_TEXT_LINES) {
+            if ((lineCount and 0x3FF) == 0 && SystemClock.elapsedRealtime() > deadlineMs) break
+            lineCount++
+
+            val len = line.length
+            var start = 0
+            while (start < len && line[start] <= ' ') start++
+            if (start < len) {
+                val first = line[start]
+                val isMeta = first == '#' ||
+                    (first == '/' && start + 1 < len && line[start + 1] == '/') ||
+                    line.regionMatches(start, "bigram=", 0, 7, ignoreCase = false) ||
+                    line.regionMatches(start, "shortcut=", 0, 9, ignoreCase = false) ||
+                    line.regionMatches(start, "dictionary=", 0, 11, ignoreCase = false) ||
+                    line.regionMatches(start, "locale=", 0, 7, ignoreCase = false)
+
+                if (!isMeta) {
+                    if (line.regionMatches(start, "word=", 0, 5, ignoreCase = false)) {
+                        if (!line.contains("not_a_word=true")) {
+                            val wordStart = start + 5
+                            val commaIdx = line.indexOf(',', wordStart)
+                            val word = if (commaIdx >= 0) line.substring(wordStart, commaIdx) else line.substring(wordStart)
+                            var freq = 100
+                            val fIdx = line.indexOf("f=", wordStart)
+                            if (fIdx >= 0) {
+                                val fValStart = fIdx + 2
+                                val fComma = line.indexOf(',', fValStart)
+                                val fStr = if (fComma >= 0) line.substring(fValStart, fComma) else line.substring(fValStart)
+                                freq = fStr.toIntOrNull() ?: 100
+                            }
                             putWord(out, word, freq)
                         }
-                    }
-                    trimmed.contains('\t') -> {
-                        val parts = trimmed.split('\t')
-                        if (parts.size >= 2) {
-                            val freqMaybe = parts[1].trim().toIntOrNull()
-                            if (freqMaybe != null) {
-                                putWord(out, parts[0], freqMaybe)
+                    } else {
+                        val trimmed = if (start == 0 && line[len - 1] > ' ') line else line.trim()
+                        val tabIdx = trimmed.indexOf('\t')
+                        if (tabIdx > 0) {
+                            val col0 = trimmed.substring(0, tabIdx)
+                            val secondTab = trimmed.indexOf('\t', tabIdx + 1)
+                            val col1 = if (secondTab > 0) {
+                                trimmed.substring(tabIdx + 1, secondTab).trim()
                             } else {
-                                // Gboard personal dictionary TSV: shortcut\tword\tlocale
-                                putWord(out, parts[1], 300)
-                                putWord(out, parts[0], 150)
+                                trimmed.substring(tabIdx + 1).trim()
+                            }
+                            val freqMaybe = col1.toIntOrNull()
+                            if (freqMaybe != null) {
+                                putWord(out, col0, freqMaybe)
+                            } else {
+                                putWord(out, col1, 300)
+                                putWord(out, col0, 150)
+                            }
+                        } else {
+                            val commaIdx = trimmed.indexOf(',')
+                            if (commaIdx > 0) {
+                                val w = trimmed.substring(0, commaIdx)
+                                val f = trimmed.substring(commaIdx + 1).trim().toIntOrNull() ?: maxOf(20, rankWeight)
+                                putWord(out, w, f)
+                            } else {
+                                val spaceIdx = trimmed.indexOf(' ')
+                                if (spaceIdx > 0) {
+                                    val w = trimmed.substring(0, spaceIdx)
+                                    val f = trimmed.substring(spaceIdx + 1).trim().toIntOrNull() ?: maxOf(20, rankWeight)
+                                    putWord(out, w, f)
+                                } else {
+                                    putWord(out, trimmed, maxOf(20, rankWeight))
+                                }
                             }
                         }
                     }
-                    trimmed.contains(',') -> {
-                        val idx = trimmed.indexOf(',')
-                        val w = trimmed.substring(0, idx)
-                        val f = trimmed.substring(idx + 1).trim().toIntOrNull() ?: maxOf(20, rankWeight)
-                        putWord(out, w, f)
-                    }
-                    trimmed.contains(' ') -> {
-                        val idx = trimmed.indexOf(' ')
-                        val w = trimmed.substring(0, idx)
-                        val f = trimmed.substring(idx + 1).trim().toIntOrNull() ?: maxOf(20, rankWeight)
-                        putWord(out, w, f)
-                    }
-                    else -> {
-                        putWord(out, trimmed, maxOf(20, rankWeight))
-                    }
+                    if (rankWeight > 20) rankWeight--
                 }
-                if (rankWeight > 20) rankWeight--
             }
             line = reader.readLine()
         }
@@ -1165,7 +1227,10 @@ class WordDictionaryEngine private constructor(private val appContext: Context) 
 
     companion object {
         private const val MAX_LEARNED_WORDS = 400
-        private const val MAX_BINARY_DICT_BYTES = 6 * 1024 * 1024
+        private const val MAX_BINARY_DICT_BYTES = 4 * 1024 * 1024
+        private const val MAX_BINARY_STEPS = 80_000
+        private const val MAX_TEXT_LINES = 250_000
+        private const val MAX_IMPORT_PARSE_MS = 2_500L
         private const val AOSP_BINARY_MAGIC = -0x643EC502 // 0x9BC13AFE signed int
 
         @Volatile

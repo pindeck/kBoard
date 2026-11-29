@@ -69,6 +69,7 @@ public class SettingsValues {
 
     // Deduced settings
     public final float mKeypressSoundVolume;
+    public final int mKeypressVibrationDuration;
     public final int mKeyPreviewPopupDismissDelay;
 
     // Debug settings
@@ -97,6 +98,7 @@ public class SettingsValues {
         // Compute other readable settings
         mKeyLongpressTimeout = Settings.readKeyLongpressTimeout(prefs, res);
         mKeypressSoundVolume = Settings.readKeypressSoundVolume(prefs);
+        mKeypressVibrationDuration = Settings.readKeypressVibrationDuration(prefs);
         mKeyPreviewPopupDismissDelay = res.getInteger(R.integer.config_key_preview_linger_timeout);
         mKeyboardHeightScale = Settings.readKeyboardHeight(prefs, DEFAULT_SIZE_SCALE);
         mBottomOffsetPortrait = Settings.readBottomOffsetPortrait(prefs);

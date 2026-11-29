@@ -5,7 +5,12 @@ import android.content.Context
 import android.content.RestrictionsManager
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +89,7 @@ data class SettingsUiState(
     val enableImeSwitch: Boolean = false,
     val useOnScreen: Boolean = false,
     val vibrateOn: Boolean = true,
+    val vibrateDurationMs: Int = -1,
     val soundOn: Boolean = false,
     val soundVolumePercent: Int = 50,
     val popupOn: Boolean = true,
@@ -249,6 +255,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 Settings.PREF_VIBRATE_ON,
                 res.getBoolean(rkr.simplekeyboard.inputmethod.R.bool.config_default_vibration_enabled)
             ),
+            vibrateDurationMs = Settings.readKeypressVibrationDuration(prefs),
             soundOn = Settings.readKeypressSoundEnabled(prefs, res),
             soundVolumePercent = Math.round(Settings.readKeypressSoundVolume(prefs) * 100f),
             popupOn = Settings.readKeyPreviewPopupEnabled(prefs, res),
@@ -270,26 +277,30 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun importLanguageDictionary(locale: String, uri: Uri) {
+        if (importingDict) return
         importingDict = true
         statusMessage = null
         refreshState()
         viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) {
-                try {
+            val count = try {
+                withContext(Dispatchers.IO) {
                     wordDictionary.importDictionaryFromUri(locale, uri)
-                } catch (_: Exception) {
-                    -1
                 }
+            } catch (_: Throwable) {
+                -1
+            } finally {
+                importingDict = false
             }
-            importingDict = false
             val display = LocaleResourceUtils.getLocaleDisplayNameInSystemLocale(locale)
-            statusMessage = when {
+            val msg = when {
                 count < 0 -> "Could not read dictionary file"
                 count == 0 -> "No valid words found in file"
                 else -> "Imported $count words for $display"
             }
+            statusMessage = msg
             selectedDictLocaleOverride = locale
             refreshState()
+            Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -315,24 +326,28 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun importEmojiDictionary(uri: Uri) {
+        if (importingDict) return
         importingDict = true
         statusMessage = null
         refreshState()
         viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) {
-                try {
+            val count = try {
+                withContext(Dispatchers.IO) {
                     EmojiDictionaryManager.importFromUri(appContext, uri)
-                } catch (_: Exception) {
-                    -1
                 }
+            } catch (_: Throwable) {
+                -1
+            } finally {
+                importingDict = false
             }
-            importingDict = false
-            statusMessage = when {
+            val msg = when {
                 count < 0 -> "Could not read emoji pack"
                 count == 0 -> "No emoji entries found in file"
                 else -> "Emoji dictionary ready ($count custom entries)"
             }
+            statusMessage = msg
             refreshState()
+            Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -404,6 +419,45 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setSoundVolumePercent(percent: Int) {
         prefs.edit().putFloat(Settings.PREF_KEYPRESS_SOUND_VOLUME, percent / 100f).apply()
         refreshState()
+    }
+
+    fun setVibrateDurationMs(ms: Int) {
+        if (ms <= 0) {
+            prefs.edit().remove(Settings.PREF_VIBRATE_DURATION).apply()
+        } else {
+            prefs.edit().putInt(Settings.PREF_VIBRATE_DURATION, ms).apply()
+        }
+        triggerPreviewVibration(ms)
+        refreshState()
+    }
+
+    fun resetVibrateDuration() {
+        prefs.edit().remove(Settings.PREF_VIBRATE_DURATION).apply()
+        triggerPreviewVibration(-1)
+        refreshState()
+    }
+
+    private fun triggerPreviewVibration(durationMs: Int) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return
+            if (durationMs > 0) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(durationMs.toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(durationMs.toLong())
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+            }
+        } catch (_: Exception) {
+        }
     }
 
     fun setLongPressTimeoutMs(ms: Int) {

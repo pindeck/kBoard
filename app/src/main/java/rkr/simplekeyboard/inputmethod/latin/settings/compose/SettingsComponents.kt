@@ -1,5 +1,7 @@
 package rkr.simplekeyboard.inputmethod.latin.settings.compose
 
+import android.content.Context
+import android.view.ContextThemeWrapper
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,8 +58,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import rkr.simplekeyboard.inputmethod.R
 import rkr.simplekeyboard.inputmethod.keyboard.KeyboardTheme
+import rkr.simplekeyboard.inputmethod.latin.utils.ResourceUtils
 import kotlin.math.roundToInt
 
 @Composable
@@ -710,5 +715,139 @@ private fun RgbColorPickerDialog(
                 Text(stringResource(android.R.string.cancel))
             }
         }
+    )
+}
+
+data class PreviewPalette(
+    val background: Color,
+    val toolbarSurface: Color,
+    val keyNormal: Color,
+    val keyFunctional: Color,
+    val keyAction: Color,
+    val onAction: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val shadowLip: Color,
+    val borderless: Boolean,
+    val hasBorder: Boolean
+)
+
+fun resolveThemePreviewPalette(
+    context: Context,
+    themeId: Int,
+    hasCustomColor: Boolean,
+    customColorInt: Int,
+    isSystemDark: Boolean
+): PreviewPalette {
+    val styleRes = when (themeId) {
+        KeyboardTheme.THEME_ID_M3E -> R.style.KeyboardTheme_M3E
+        KeyboardTheme.THEME_ID_M3E_BORDERLESS -> R.style.KeyboardTheme_M3E_Borderless
+        KeyboardTheme.THEME_ID_SYSTEM -> R.style.KeyboardTheme_LXX_System
+        KeyboardTheme.THEME_ID_SYSTEM_BORDER -> R.style.KeyboardTheme_LXX_System_Border
+        KeyboardTheme.THEME_ID_DARK, KeyboardTheme.THEME_ID_DARK_BORDER -> R.style.KeyboardTheme_LXX_Dark
+        else -> R.style.KeyboardTheme_LXX_Light
+    }
+    val themedCtx = ContextThemeWrapper(context, styleRes)
+
+    val defaultBgInt = when (themeId) {
+        KeyboardTheme.THEME_ID_M3E, KeyboardTheme.THEME_ID_M3E_BORDERLESS ->
+            ContextCompat.getColor(themedCtx, R.color.background_m3e)
+        KeyboardTheme.THEME_ID_SYSTEM, KeyboardTheme.THEME_ID_SYSTEM_BORDER ->
+            ContextCompat.getColor(themedCtx, R.color.background_lxx_system)
+        KeyboardTheme.THEME_ID_DARK, KeyboardTheme.THEME_ID_DARK_BORDER ->
+            ContextCompat.getColor(themedCtx, R.color.background_lxx_dark)
+        else -> ContextCompat.getColor(themedCtx, R.color.background_lxx_light)
+    }
+
+    val supportsCustom = themeId != KeyboardTheme.THEME_ID_SYSTEM &&
+        themeId != KeyboardTheme.THEME_ID_SYSTEM_BORDER
+    val bgInt = if (supportsCustom && hasCustomColor) customColorInt else defaultBgInt
+    val isDark = if (supportsCustom && hasCustomColor) {
+        !ResourceUtils.isBrightColor(bgInt)
+    } else if (themeId == KeyboardTheme.THEME_ID_DARK || themeId == KeyboardTheme.THEME_ID_DARK_BORDER) {
+        true
+    } else if (themeId == KeyboardTheme.THEME_ID_LIGHT || themeId == KeyboardTheme.THEME_ID_LIGHT_BORDER) {
+        false
+    } else {
+        isSystemDark
+    }
+
+    val isM3e = themeId == KeyboardTheme.THEME_ID_M3E || themeId == KeyboardTheme.THEME_ID_M3E_BORDERLESS
+    val borderless = themeId == KeyboardTheme.THEME_ID_M3E_BORDERLESS ||
+        themeId == KeyboardTheme.THEME_ID_SYSTEM ||
+        themeId == KeyboardTheme.THEME_ID_LIGHT ||
+        themeId == KeyboardTheme.THEME_ID_DARK
+
+    val textPrimary = if (supportsCustom && hasCustomColor) {
+        if (isDark) Color(0xFFECEEF8) else Color(0xFF1A1C24)
+    } else if (isM3e) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_text_color_m3e))
+    } else if (themeId == KeyboardTheme.THEME_ID_SYSTEM || themeId == KeyboardTheme.THEME_ID_SYSTEM_BORDER) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_text_color_lxx_system))
+    } else if (isDark) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_text_color_lxx_dark))
+    } else {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_text_color_lxx_light))
+    }
+
+    val keyNormal = if (borderless) {
+        Color.Transparent
+    } else if (supportsCustom && hasCustomColor) {
+        Color(ColorUtils.blendARGB(bgInt, if (isDark) android.graphics.Color.WHITE else android.graphics.Color.BLACK, if (isDark) 0.14f else 0.08f))
+    } else if (isM3e) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_background_normal_m3e))
+    } else if (themeId == KeyboardTheme.THEME_ID_SYSTEM_BORDER) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_background_normal_lxx_system))
+    } else if (isDark) {
+        Color(0xFF3A464D)
+    } else {
+        Color(0xFFFFFFFF)
+    }
+
+    val keyFunctional = if (supportsCustom && hasCustomColor) {
+        Color(ColorUtils.blendARGB(bgInt, Color(0xFF3B5BA9).toArgb(), 0.24f))
+    } else if (isM3e) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_functional_normal_m3e))
+    } else if (borderless) {
+        Color.Transparent
+    } else {
+        keyNormal
+    }
+
+    val keyAction = if (isM3e) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_action_normal_m3e))
+    } else {
+        keyFunctional
+    }
+    val onAction = if (isM3e) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_action_icon_color_m3e))
+    } else {
+        textPrimary
+    }
+
+    val toolbarSurface = if (isM3e && !(supportsCustom && hasCustomColor)) {
+        Color(ContextCompat.getColor(themedCtx, R.color.background_secondary_m3e))
+    } else {
+        Color(ColorUtils.blendARGB(bgInt, if (isDark) android.graphics.Color.WHITE else android.graphics.Color.BLACK, if (isDark) 0.09f else 0.06f))
+    }
+
+    val shadowLip = if (isM3e) {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_elevation_shadow_m3e))
+    } else {
+        Color(ContextCompat.getColor(themedCtx, R.color.key_elevation_shadow_lxx))
+    }
+
+    return PreviewPalette(
+        background = Color(bgInt),
+        toolbarSurface = toolbarSurface,
+        keyNormal = keyNormal,
+        keyFunctional = keyFunctional,
+        keyAction = keyAction,
+        onAction = onAction,
+        textPrimary = textPrimary,
+        textSecondary = textPrimary.copy(alpha = 0.6f),
+        shadowLip = shadowLip,
+        borderless = borderless,
+        hasBorder = !borderless
     )
 }

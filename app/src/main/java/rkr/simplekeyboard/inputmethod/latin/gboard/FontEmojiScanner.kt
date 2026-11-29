@@ -59,6 +59,7 @@ object FontEmojiScanner {
                 if (isGlyphSupported(paint, entry.symbol, fontDiscovered)) {
                     val key = dedupeKey(entry.symbol)
                     if (seenKeys.add(key)) {
+                        reverseDedupeKey(entry.symbol)?.let { seenKeys.add(it) }
                         list.add(entry)
                     }
                 }
@@ -81,14 +82,16 @@ object FontEmojiScanner {
                 }
             }
 
-            for (seq in fontDiscovered.sequences) {
-                val key = dedupeKey(seq)
+            for (rawSeq in fontDiscovered.sequences) {
+                val canonical = canonicalizeLtrSequence(rawSeq, paint) ?: continue
+                val key = dedupeKey(canonical)
                 if (seenKeys.contains(key)) continue
-                if (!PaintCompat.hasGlyph(paint, seq)) continue
+                if (!PaintCompat.hasGlyph(paint, canonical)) continue
                 if (seenKeys.add(key)) {
-                    val firstCp = seq.codePointAt(0)
-                    val catId = classifySequence(seq, firstCp)
-                    bucketLists[catId]?.add(EmojiEntry(seq, ""))
+                    reverseDedupeKey(canonical)?.let { seenKeys.add(it) }
+                    val firstCp = canonical.codePointAt(0)
+                    val catId = classifySequence(canonical, firstCp)
+                    bucketLists[catId]?.add(EmojiEntry(canonical, ""))
                 }
             }
         }
@@ -122,6 +125,108 @@ object FontEmojiScanner {
     }
 
     private fun dedupeKey(symbol: String): String = stripVariationSelectors(symbol)
+
+    private fun reverseDedupeKey(symbol: String): String? {
+        if (symbol.indexOf('\u200D') < 0) return null
+        val bare = stripVariationSelectors(symbol)
+        val cps = bare.codePoints().toArray()
+        if (cps.size < 3) return null
+        val sb = StringBuilder(bare.length)
+        for (i in cps.indices.reversed()) {
+            sb.appendCodePoint(cps[i])
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Converts any RTL-ordered GSUB ligature sequence (e.g. fire + ZWJ + heart, or tool + ZWJ + person)
+     * into its canonical Unicode LTR sequence and rejects malformed reversed forms.
+     */
+    private fun canonicalizeLtrSequence(seq: String, paint: Paint): String? {
+        if (seq.indexOf('\u200D') < 0) return seq
+        val cps = seq.codePoints().toArray()
+        if (cps.size < 3) return seq
+
+        val first = cps.first()
+        val last = cps.last()
+        val firstIsModifierOrTail = isTrailingZwjRole(first)
+        val lastIsLeadingBase = isLeadingZwjBase(last)
+
+        if (firstIsModifierOrTail || (lastIsLeadingBase && !isLeadingZwjBase(first))) {
+            val revSb = StringBuilder(seq.length)
+            var i = cps.size - 1
+            while (i >= 0) {
+                // Keep FE0F attached after its preceding codepoint when reversing segments
+                if (i >= 1 && (cps[i] == 0xFE0F || cps[i] == 0xFE0E)) {
+                    revSb.appendCodePoint(cps[i - 1])
+                    revSb.appendCodePoint(cps[i])
+                    i -= 2
+                } else {
+                    revSb.appendCodePoint(cps[i])
+                    i--
+                }
+            }
+            val reversed = revSb.toString()
+            if (PaintCompat.hasGlyph(paint, reversed)) return reversed
+            return null
+        }
+        return seq
+    }
+
+    private fun isLeadingZwjBase(cp: Int): Boolean {
+        return cp in 0x1F466..0x1F478 ||
+            cp in 0x1F481..0x1F487 ||
+            cp == 0x1F575 ||
+            cp in 0x1F645..0x1F64E ||
+            cp in 0x1F926..0x1F926 ||
+            cp == 0x1F937 ||
+            cp in 0x1F9D1..0x1F9DF ||
+            cp in 0x1FAC3..0x1FAC5 ||
+            cp == 0x2764 ||
+            cp == 0x1F426 ||
+            cp == 0x1F43B ||
+            cp == 0x1F415 ||
+            cp == 0x1F408 ||
+            cp == 0x1F3F3 ||
+            cp == 0x1F3F4 ||
+            cp == 0x1F344 ||
+            cp == 0x1F34B ||
+            cp == 0x26D3 ||
+            cp in 0x1F600..0x1F636
+    }
+
+    private fun isTrailingZwjRole(cp: Int): Boolean {
+        return cp == 0x2640 ||
+            cp == 0x2642 ||
+            cp == 0x27A1 ||
+            cp == 0x2B05 ||
+            cp == 0x2695 ||
+            cp == 0x2696 ||
+            cp == 0x2708 ||
+            cp == 0x26A7 ||
+            cp == 0x2620 ||
+            cp == 0x1F308 ||
+            cp == 0x1F525 ||
+            cp == 0x1FA79 ||
+            cp == 0x1FA7A ||
+            cp == 0x1FA70 ||
+            cp == 0x1F4BB ||
+            cp == 0x1F4BC ||
+            cp == 0x1F527 ||
+            cp == 0x1F52C ||
+            cp == 0x1F680 ||
+            cp == 0x1F692 ||
+            cp == 0x1F3EB ||
+            cp == 0x1F3ED ||
+            cp == 0x1F33E ||
+            cp == 0x1F373 ||
+            cp == 0x1F393 ||
+            cp == 0x1F3A4 ||
+            cp == 0x1F3A8 ||
+            cp == 0x1F9AF ||
+            cp == 0x1F9BC ||
+            cp == 0x1F9BD
+    }
 
     private fun stripVariationSelectors(s: String): String {
         if (s.indexOf('\uFE0F') < 0 && s.indexOf('\uFE0E') < 0) return s
@@ -412,8 +517,18 @@ object FontEmojiScanner {
         outSequences: MutableSet<String>
     ) {
         if (gsubOffset + 10L > gsubEnd) return
-        raf.seek(gsubOffset + 8L)
+        raf.seek(gsubOffset + 4L)
+        val scriptListRel = raf.readUnsignedShort()
+        val featureListRel = raf.readUnsignedShort()
         val lookupListRel = raf.readUnsignedShort()
+
+        val allowedLookups = collectLtrGsubLookupIndices(
+            raf = raf,
+            scriptListOffset = gsubOffset + scriptListRel,
+            featureListOffset = gsubOffset + featureListRel,
+            gsubEnd = gsubEnd
+        )
+
         val lookupListOffset = gsubOffset + lookupListRel
         if (lookupListOffset + 2L > gsubEnd) return
 
@@ -426,12 +541,16 @@ object FontEmojiScanner {
             lookupOffsets[i] = lookupListOffset + raf.readUnsignedShort()
         }
 
-        for (lookupOffset in lookupOffsets) {
+        for (lookupIndex in 0 until lookupCount) {
             if (outSequences.size >= MAX_DISCOVERED_SYMBOLS) break
+            if (allowedLookups != null && !allowedLookups.contains(lookupIndex)) continue
+            val lookupOffset = lookupOffsets[lookupIndex]
             if (lookupOffset + 6L > gsubEnd) continue
             raf.seek(lookupOffset)
             val lookupType = raf.readUnsignedShort()
-            raf.readUnsignedShort() // lookupFlag
+            val lookupFlag = raf.readUnsignedShort()
+            // Skip RIGHT_TO_LEFT (0x0001) lookups
+            if ((lookupFlag and 0x0001) != 0) continue
             val subTableCount = raf.readUnsignedShort().coerceAtMost(128)
             if (lookupType != 4 && lookupType != 7) continue
             if (lookupOffset + 6L + subTableCount * 2L > gsubEnd) continue
@@ -457,6 +576,89 @@ object FontEmojiScanner {
 
                 parseLigatureSubstFormat1(raf, subOffset, gsubEnd, gidToCodePoint, outSequences)
             }
+        }
+    }
+
+    private fun collectLtrGsubLookupIndices(
+        raf: RandomAccessFile,
+        scriptListOffset: Long,
+        featureListOffset: Long,
+        gsubEnd: Long
+    ): HashSet<Int>? {
+        if (scriptListOffset + 2L > gsubEnd || featureListOffset + 2L > gsubEnd) return null
+        raf.seek(scriptListOffset)
+        val scriptCount = raf.readUnsignedShort().coerceAtMost(64)
+        if (scriptListOffset + 2L + scriptCount * 6L > gsubEnd) return null
+
+        val featureIndices = HashSet<Int>(64)
+        var foundDfltOrLatn = false
+        for (i in 0 until scriptCount) {
+            raf.seek(scriptListOffset + 2L + i * 6L)
+            val tag = raf.readInt()
+            val scriptOffset = scriptListOffset + raf.readUnsignedShort()
+            // Skip known RTL scripts
+            if (tag == 0x61726162 || tag == 0x68656272 || tag == 0x73797263 || tag == 0x74686161) {
+                continue
+            }
+            if (tag == 0x44464C54 || tag == 0x6C61746E) {
+                foundDfltOrLatn = true
+                collectScriptFeatureIndices(raf, scriptOffset, gsubEnd, featureIndices)
+            }
+        }
+        if (!foundDfltOrLatn) return null
+        if (featureIndices.isEmpty()) return null
+
+        raf.seek(featureListOffset)
+        val featureCount = raf.readUnsignedShort().coerceAtMost(256)
+        if (featureListOffset + 2L + featureCount * 6L > gsubEnd) return null
+
+        val lookupIndices = HashSet<Int>(128)
+        for (fi in featureIndices) {
+            if (fi < 0 || fi >= featureCount) continue
+            raf.seek(featureListOffset + 2L + fi * 6L)
+            val fTag = raf.readInt()
+            // Skip RTL-specific features: rtlm, rtla, rlma
+            if (fTag == 0x72746C6D || fTag == 0x72746C61 || fTag == 0x726C6D61) continue
+            val featTableOffset = featureListOffset + raf.readUnsignedShort()
+            if (featTableOffset + 4L > gsubEnd) continue
+            raf.seek(featTableOffset + 2L)
+            val lCount = raf.readUnsignedShort().coerceAtMost(256)
+            if (featTableOffset + 4L + lCount * 2L > gsubEnd) continue
+            for (k in 0 until lCount) {
+                lookupIndices.add(raf.readUnsignedShort())
+            }
+        }
+        return if (lookupIndices.isEmpty()) null else lookupIndices
+    }
+
+    private fun collectScriptFeatureIndices(
+        raf: RandomAccessFile,
+        scriptOffset: Long,
+        gsubEnd: Long,
+        outFeatures: HashSet<Int>
+    ) {
+        if (scriptOffset + 4L > gsubEnd) return
+        raf.seek(scriptOffset)
+        val defaultLangSysRel = raf.readUnsignedShort()
+        if (defaultLangSysRel != 0) {
+            collectLangSysFeatures(raf, scriptOffset + defaultLangSysRel, gsubEnd, outFeatures)
+        }
+    }
+
+    private fun collectLangSysFeatures(
+        raf: RandomAccessFile,
+        langSysOffset: Long,
+        gsubEnd: Long,
+        outFeatures: HashSet<Int>
+    ) {
+        if (langSysOffset + 6L > gsubEnd) return
+        raf.seek(langSysOffset + 2L)
+        val reqFeature = raf.readUnsignedShort()
+        if (reqFeature != 0xFFFF) outFeatures.add(reqFeature)
+        val count = raf.readUnsignedShort().coerceAtMost(128)
+        if (langSysOffset + 6L + count * 2L > gsubEnd) return
+        for (i in 0 until count) {
+            outFeatures.add(raf.readUnsignedShort())
         }
     }
 
@@ -625,33 +827,66 @@ object FontEmojiScanner {
     private fun classifySequence(seq: String, firstCp: Int): String {
         if (firstCp in 0x1F1E6..0x1F1FF || firstCp == 0x1F3F3 || firstCp == 0x1F3F4) return "flags"
         if (seq.contains('\u20E3')) return "symbols"
+        if (firstCp == 0x2764 || firstCp in 0x1F493..0x1F49F) return "hearts"
+        if (firstCp == 0x1F426 || firstCp == 0x1F43B || firstCp == 0x1F415 || firstCp == 0x1F408) return "animals"
+        if (firstCp == 0x1F344 || firstCp == 0x1F34B) return "food"
+        val cps = seq.codePoints().toArray()
+        for (cp in cps) {
+            if (cp in 0x1F466..0x1F478 || cp == 0x1F9D1 || cp == 0x1F926 || cp == 0x1F937 || cp in 0x1F645..0x1F64E) {
+                return "people"
+            }
+        }
         return classifyCodePoint(firstCp)
     }
 
     private fun classifyCodePoint(cp: Int): String {
         return when (cp) {
             in 0x1F1E6..0x1F1FF, 0x1F3F3, 0x1F3F4 -> "flags"
-            in 0x1F600..0x1F644, in 0x1F910..0x1F92F, in 0x1F970..0x1F97A,
-            in 0x1FAE0..0x1FAEF, in 0x1F479..0x1F480, 0x1F9D0 -> "smileys"
-            in 0x1F440..0x1F450, 0x1F4AA, 0x1F57A, in 0x1F590..0x1F596,
-            in 0x1F64B..0x1F64F, in 0x1F90C..0x1F90F, in 0x1F918..0x1F91F,
-            in 0x1F9B4..0x1F9BF, in 0x1FAF0..0x1FAFF -> "gestures"
-            in 0x1F466..0x1F478, in 0x1F481..0x1F487, 0x1F574, 0x1F575,
-            in 0x1F645..0x1F64E, 0x1F6A3, in 0x1F6B4..0x1F6B6, 0x1F926,
-            in 0x1F930..0x1F93E, in 0x1F9B8..0x1F9DF, in 0x1FAC0..0x1FACF -> "people"
+            // Explicit overrides BEFORE broad smileys/gestures blocks
+            0x1F926, 0x1F937, 0x1F977 -> "people"
+            in 0x1F918..0x1F91F -> "gestures"
+            0x1FAE6 -> "gestures"
+            0x1FAE7 -> "objects"
+            0x1FAC0, 0x1FAC1 -> "gestures"
+            0x1FAC6 -> "objects"
+            in 0x1FACD..0x1FACF -> "animals"
+            0x1FA70 -> "activities"
+
             in 0x1F493..0x1F49F, 0x2763, 0x2764, in 0x1FA75..0x1FA77,
             0x1F90D, 0x1F90E, 0x1F5A4 -> "hearts"
+
+            in 0x1F466..0x1F478, in 0x1F481..0x1F487, 0x1F574, 0x1F575,
+            in 0x1F645..0x1F64E, 0x1F6A3, in 0x1F6B4..0x1F6B6,
+            in 0x1F930..0x1F936, 0x1F938, 0x1F939,
+            0x1F9B8, 0x1F9B9, in 0x1F9CC..0x1F9CF, in 0x1F9D1..0x1F9DF,
+            in 0x1FAC2..0x1FAC5, 0x1FAC8 -> "people"
+
+            0x1F9D0, in 0x1F600..0x1F644,
+            in 0x1F910..0x1F917, in 0x1F920..0x1F92F,
+            in 0x1F970..0x1F97A, in 0x1FAE0..0x1FAEF,
+            in 0x1F479..0x1F480 -> "smileys"
+
+            in 0x1F440..0x1F450, 0x1F4AA, 0x1F57A, in 0x1F590..0x1F596,
+            0x1F64F, in 0x1F90C..0x1F90F,
+            in 0x1F9B4..0x1F9BF, in 0x1FAF0..0x1FAFF -> "gestures"
+
             in 0x1F400..0x1F43F, in 0x1F980..0x1F9AE, in 0x1FAB0..0x1FABF,
             in 0x1F330..0x1F343, in 0x1F300..0x1F32C,
             in 0x2600..0x2604, in 0x26C4..0x26C8 -> "animals"
+
             in 0x1F344..0x1F37F, in 0x1F950..0x1F96F, in 0x1F9C0..0x1F9CB,
             in 0x1FAD0..0x1FADF -> "food"
+
             in 0x1F380..0x1F3DF, 0x26BD, 0x26BE, 0x26F3,
             in 0x1F93A..0x1F94F, in 0x1FA80..0x1FA8F -> "activities"
+
             in 0x1F680..0x1F6FF, in 0x1F3D4..0x1F3F2, in 0x1F5FA..0x1F5FF,
             0x1F9F3, 0x2708, in 0x26F0..0x26FA -> "travel"
+
+            in 0x1F97B..0x1F97F,
             in 0x1F4BB..0x1F567, in 0x1F56F..0x1F58F, in 0x1F9EA..0x1F9FF,
-            in 0x1FA70..0x1FA74, in 0x1FA78..0x1FA7C, in 0x1FA90..0x1FAAF -> "objects"
+            in 0x1FA71..0x1FA74, in 0x1FA78..0x1FA7C, in 0x1FA90..0x1FAAF -> "objects"
+
             else -> "symbols"
         }
     }

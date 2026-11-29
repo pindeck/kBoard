@@ -118,22 +118,39 @@ public final class AudioAndHapticFeedbackManager {
     }
 
     public void performHapticFeedback(final View viewToPerformHapticFeedbackOn) {
-        if (!mSettingsValues.mVibrateOn || mVibrator == null) {
+        if (mSettingsValues == null || !mSettingsValues.mVibrateOn || mVibrator == null) {
+            return;
+        }
+        final int durationMs = mSettingsValues.mKeypressVibrationDuration;
+        if (durationMs == 0) {
             return;
         }
         mBackgroundThread.execute(() -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (durationMs > 0) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    mVibrator.vibrate(VibrationEffect.createOneShot(
+                            durationMs, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    mVibrator.vibrate(durationMs);
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 mVibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK));
             } else if (viewToPerformHapticFeedbackOn != null) {
                 viewToPerformHapticFeedbackOn.performHapticFeedback(
                         HapticFeedbackConstants.KEYBOARD_TAP,
                         HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                mVibrator.vibrate(VibrationEffect.createOneShot(
+                        20L, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                mVibrator.vibrate(20L);
             }
         });
     }
 
     public void performTickFeedback() {
-        if (!mSettingsValues.mVibrateOn
+        if (mSettingsValues == null
+                || !mSettingsValues.mVibrateOn
                 || mVibrator == null
                 || System.currentTimeMillis() - mLastTickTime < TICK_FREQUENCY ) {
             return;

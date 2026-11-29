@@ -227,10 +227,6 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                     }
                 }
 
-                item(key = "live_preview") {
-                    KeyboardLivePreviewCard(state = state)
-                }
-
                 item(key = "playground") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -804,6 +800,26 @@ fun M3eSettingsApp(viewModel: SettingsViewModel) {
                             checked = state.vibrateOn,
                             testTag = "switch_vibrate"
                         ) { viewModel.setBooleanPref(Settings.PREF_VIBRATE_ON, it) }
+                        AnimatedVisibility(visible = state.vibrateOn) {
+                            Column {
+                                ExpressiveDivider()
+                                ExpressiveSliderRow(
+                                    icon = Icons.Rounded.Vibration,
+                                    title = stringResource(R.string.prefs_keypress_vibration_duration_settings),
+                                    valueLabel = if (state.vibrateDurationMs <= 0) {
+                                        stringResource(R.string.settings_system_default)
+                                    } else {
+                                        stringResource(R.string.abbreviation_unit_milliseconds, state.vibrateDurationMs.toString())
+                                    },
+                                    value = if (state.vibrateDurationMs <= 0) 0f else state.vibrateDurationMs.toFloat(),
+                                    valueRange = 0f..100f,
+                                    steps = 0,
+                                    enabled = !state.restrictedKeys.contains(Settings.PREF_VIBRATE_DURATION),
+                                    onValueChangeFinished = { viewModel.setVibrateDurationMs(it.toInt()) },
+                                    onResetDefault = { viewModel.resetVibrateDuration() }
+                                )
+                            }
+                        }
                         ExpressiveDivider()
                         ExpressiveSwitchRow(
                             icon = Icons.Rounded.VolumeUp,
